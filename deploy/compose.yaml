@@ -1,0 +1,21 @@
+# Coolify on Jinx (FRC/DEPLOY.md). Host network: the app listens on 4521 behind Caddy.
+services:
+  tint:
+    image: ghcr.io/mayurjivani/tint:latest
+    pull_policy: always
+    network_mode: host
+    restart: unless-stopped
+    user: "1000:1000"
+    command: ["node", "server/index.ts"]
+    environment:
+      NODE_ENV: "production"
+      PORT: "4521"
+      SESSION_STORE: "/data/sessions.db"
+    volumes:
+      - /var/lib/private/tint:/data
+    mem_limit: 256m
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
