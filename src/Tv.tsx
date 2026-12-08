@@ -3,13 +3,15 @@ import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BOARD, deltaE } from '../shared/board.ts';
 import { THEMES } from '../shared/cards.ts';
-import type { PublicTurn } from '../shared/engine.ts';
+import { cluesEach } from '../shared/config.ts';
+import { startProblem, type PublicTurn } from '../shared/engine.ts';
 import { EVENTS, type StateMsg } from '../shared/protocol.ts';
 import { Connection, Controls, Notice } from './App.tsx';
+import { Brush, Burst, Reg, Scribble, Star, StarLine } from './art.tsx';
 import { HostPanel } from './Host.tsx';
 import { bindWith, call, hostToken, socket, useGameState, useRemaining } from './net.ts';
 import { sfx } from './sound.ts';
-import { Board, Count, Icon, Mark, Qr, Readout, Swatch, Wordmark, coord, ease, keyName, lookOf, marksOf, nameOf, plural, spring, standings } from './ui.tsx';
+import { Board, Chip, Count, Icon, Mark, Qr, Readout, Wordmark, coord, ease, keyName, lookOf, marksOf, nameOf, plural, spring, standings } from './ui.tsx';
 
 export function Tv({ code }: { code: string }) {
   const state = useGameState();
@@ -41,21 +43,19 @@ export function Tv({ code }: { code: string }) {
 
   if (closed) return <Notice title="Room closed." body="The host closed this game." />;
   if (error && !state) return <Notice title={error} body="Start a new game from the front page." />;
-  if (!state || state.code !== code) return <div className="tv tv-boot"><Wordmark size="l" /></div>;
+  if (!state || state.code !== code) return <div className="tv tv-boot grain"><Wordmark size="l" /></div>;
 
   const host = state.audience === 'host';
   return (
-    <div className="tv">
+    <div className={`tv grain phase-${state.game?.phase ?? 'lobby'}`}>
       <header className="tv-top">
         <Wordmark size="s" />
         <Status state={state} />
         <span className="tv-top-right">
-          <span className="tag mono" aria-label={`Room code ${state.code}`}>{state.code}</span>
+          <span className="code-tag" aria-label={`Room code ${state.code}`}><span className="mono">ROOM</span>{state.code}</span>
           <Connection />
           <Controls />
-          <button className="icon-btn" aria-label="Full screen (F)" onClick={() => void fullscreen()}>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg>
-          </button>
+          <button className="icon-btn" aria-label="Full screen (F)" onClick={() => void fullscreen()}><Icon name="fit" /></button>
           {host && <button className="icon-btn" aria-label="Host controls (H)" aria-expanded={panel} onClick={() => setPanel(!panel)}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></svg>
           </button>}
@@ -79,13 +79,16 @@ async function fullscreen() {
   try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen(); } catch { /* not allowed */ }
 }
 
+const PHASE_NAME: Record<string, string> = { pick: 'Card dealt', guess1: 'First guesses', clue2: 'Second clue', guess2: 'Second guesses', reveal: 'Reveal' };
+
 function Status({ state }: { state: StateMsg }) {
   const g = state.game;
   if (!g || g.phase === 'over') return null;
   const t = g.turns.at(-1)!;
   return (
-    <span className="tv-status mono">
-      {t.tiebreak ? `TIE-BREAK ${g.tiebreaks}` : `TURN ${String(g.turnNo).padStart(2, '0')} / ${String(g.totalTurns).padStart(2, '0')}`}
+    <span className="tv-status">
+      <span className="mono">{t.tiebreak ? `TIE-BREAK ${g.tiebreaks}` : `TURN ${String(g.turnNo).padStart(2, '0')} / ${String(g.totalTurns).padStart(2, '0')}`}</span>
+      <span className="phase-pill">{PHASE_NAME[g.phase]}</span>
       {g.paused !== null && <b className="tag warn">PAUSED</b>}
     </span>
   );
@@ -113,7 +116,12 @@ function useCues(state: StateMsg) {
       if (g && markers > p.markers && g.turns.length === p.turns) sfx.place();
       if (g && g.phase !== p.phase) {
         if (g.phase === 'guess1' || g.phase === 'guess2') sfx.clue();
-        if (g.phase === 'reveal') sfx.reveal();
+        if (g.phase === 'reveal') {
+          sfx.reveal();
+          // The points chime lands with the score labels on the board.
+          const best = Math.max(0, ...(t?.markers.map((m) => m.points ?? 0) ?? []));
+          setTimeout(() => sfx.point(best), 2000);
+        }
         if (g.phase === 'over') sfx.victory();
       }
     }
@@ -126,38 +134,67 @@ function useCues(state: StateMsg) {
 function Lobby({ state }: { state: StateMsg }) {
   const url = `${location.origin}/j/${state.code}`;
   const n = state.players.length;
-  const teams = state.config.mode === 'teams';
+  const c = state.config;
+  const teams = c.mode === 'teams';
   const last = state.history[0];
+  const host = state.audience === 'host';
+  const problem = startProblem(c, Object.fromEntries(state.players.map((p) => [p.id, p.team])), state.players.map((p) => p.id));
+  const [error, setError] = useState('');
+  const rules = Object.values(c.rules).filter(Boolean).length;
   return (
     <main className="lobby">
       <section className="lobby-join">
-        <p className="kicker mono">JOIN ON YOUR PHONE</p>
+        <p className="hand lobby-hand">grab your phone</p>
+        <div className="code-sticker">
+          <span className="mono">ROOM CODE</span>
+          <b className="big-code">{state.code}</b>
+          <Star className="code-star" />
+        </div>
         <div className="join-box">
-          <div className="qr-card"><Qr url={url} /></div>
-          <div>
+          <div className="qr-card"><Qr url={url} /><span className="tape" aria-hidden /></div>
+          <div className="join-how">
             <p className="label">SCAN, OR OPEN</p>
             <p className="join-url mono">{location.host}/j</p>
-            <p className="label">AND ENTER</p>
-            <p className="big-code mono">{state.code}</p>
+            <p className="label">AND TYPE THE CODE</p>
           </div>
         </div>
-        <p className="sub">{n < 3 ? `${plural(3 - n, 'more player')} to start.` : `${n} in. Host: press H, then start.`} {teams ? 'Teams mode.' : ''}</p>
-        {last && <p className="label">LAST GAME: {last.winner}</p>}
+        <ul className="settings mono" aria-label="Game settings">
+          <li><span>MODE</span><b>{teams ? `${c.teams.length} TEAMS` : 'SOLO'}</b></li>
+          <li><span>CLUES EACH</span><b>{n >= 3 ? cluesEach(n) : '-'}</b></li>
+          <li><span>REVEAL</span><b>{c.revealSeconds}S</b></li>
+          <li><span>CLUE RULES</span><b>{rules}/3</b></li>
+          <li><span>HOST</span><b>THIS SCREEN</b></li>
+        </ul>
+        {host ? (
+          <div className="lobby-start">
+            <button className="btn primary big" disabled={!!problem} onClick={async () => { const r = await call(EVENTS.start); setError(r.ok ? '' : r.error); }}>Start the game</button>
+            <p className="hint">{problem ?? `${n} in. Settings: press H.`}</p>
+            {error && <p className="error" role="alert">{error}</p>}
+          </div>
+        ) : <p className="sub">{n < 3 ? `${plural(3 - n, 'more player')} to start.` : `${n} in. Waiting for the host.`}</p>}
+        {last && <p className="label">LAST GAME WON BY <b>{last.winner}</b></p>}
       </section>
       <section className="lobby-right">
-        <Board coords={state.config.coords} className="lobby-board" />
+        <h1 className="display lobby-h">Everyone sees it <span className="pink">differently.</span></h1>
+        <div className="lobby-plate">
+          <Board coords={c.coords} className="lobby-board" />
+          <Scribble className="deco lobby-scribble" />
+        </div>
+        <div className="roster-head">
+          <p className="label">PLAYERS <b className="mono">{n}/{c.maxPlayers}</b>{teams && <span> / TEAMS MODE</span>}</p>
+        </div>
         <ul className={`roster${teams ? ' teams' : ''}`} aria-live="polite">
           <AnimatePresence>
-            {(teams ? [...state.players].sort((a, b) => a.team - b.team) : state.players).map((p) => (
-              <motion.li key={p.id} layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={spring} className={p.online ? '' : 'off'}>
-                <Mark look={lookOf(state, p.id)} size={34} />
+            {(teams ? [...state.players].sort((a, b) => a.team - b.team) : state.players).map((p, k) => (
+              <motion.li key={p.id} layout className={`sticker${p.online ? '' : ' off'}`} style={{ rotate: `${[-2.5, 1.8, -1, 2.6, -1.8][k % 5]}deg` }}
+                initial={{ opacity: 0, scale: 1.6, y: -30 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.6 }} transition={{ type: 'spring', stiffness: 380, damping: 18 }}>
+                <Mark look={lookOf(state, p.id)} size={52} />
                 <span className="r-name">{p.name}</span>
-                {teams && <span className="tag mono">{state.config.teams[p.team]?.name}</span>}
-                {!p.online && <span className="tag warn mono">OFFLINE</span>}
+                <span className={`r-state mono${p.online ? '' : ' warn'}`}>{p.online ? (teams ? state.config.teams[p.team]?.name.toUpperCase() : 'IN') : 'OFFLINE'}</span>
               </motion.li>
             ))}
           </AnimatePresence>
-          {Array.from({ length: Math.max(0, 3 - n) }, (_, k) => <li key={`e${k}`} className="empty"><span className="slot" /> <span className="dim">Waiting</span></li>)}
+          {Array.from({ length: Math.max(0, 3 - n) }, (_, k) => <li key={`e${k}`} className="sticker empty"><StarLine className="slot" /><span className="hand">waiting...</span></li>)}
         </ul>
       </section>
     </main>
@@ -175,17 +212,35 @@ function Play({ state }: { state: StateMsg }) {
       <section className="play-board">
         <div className="tv-board">
           <Board marks={marksOf(state, t.markers)} target={revealed ? t.target : null} frame={revealed} coords={state.config.coords} labelPoints={revealed} />
-          <p className="plate-cap"><span>Plate {String(g.turnNo).padStart(2, '0')}{t.clue1 ? `. “${t.clue1}”` : ''}</span><span>{revealed ? `Target ${coord(t.target!)}, frame 3 x 3` : '480 samples / target withheld'}</span></p>
+          <p className="plate-cap"><span>PLATE {String(g.turnNo).padStart(2, '0')}{t.clue1 ? ` / “${t.clue1.toUpperCase()}”` : ''}</span><span>{revealed ? `TARGET ${coord(t.target!)} / FRAME 3 X 3` : '480 SAMPLES / TARGET WITHHELD'}</span></p>
         </div>
       </section>
       <aside className="rail">
         <Clue state={state} turn={t} />
         <Progress state={state} turn={t} />
         <Scores state={state} />
-        {g.upNext && !revealed && <p className="label">NEXT CLUE-GIVER: {nameOf(state, g.upNext)}</p>}
+        {g.upNext && !revealed && <p className="label">NEXT CLUE-GIVER <b>{nameOf(state, g.upNext)}</b></p>}
       </aside>
       <AnimatePresence>{revealed && <RevealCard key={g.turns.length} state={state} turn={t} />}</AnimatePresence>
+      <PhaseFlash key={`${g.turns.length}-${g.phase}`} phase={g.phase} giver={nameOf(state, g.giver)} />
     </main>
+  );
+}
+
+/** A band that sweeps across when the phase changes, then gets out of the way. */
+function PhaseFlash({ phase, giver }: { phase: string; giver: string }) {
+  const [on, setOn] = useState(true);
+  useEffect(() => { const k = setTimeout(() => setOn(false), 1300); return () => clearTimeout(k); }, []);
+  const sub: Record<string, string> = { pick: `${giver} holds the card`, guess1: 'one word. place a marker.', clue2: 'two more words incoming', guess2: 'second marker. last chance.', reveal: 'hold your breath' };
+  return (
+    <AnimatePresence>
+      {on && (
+        <motion.div className={`flash flash-${phase}`} aria-hidden initial={{ clipPath: 'inset(0 100% 0 0)' }} animate={{ clipPath: 'inset(0 0% 0 0)' }} exit={{ clipPath: 'inset(0 0 0 100%)' }} transition={{ duration: 0.45, ease }}>
+          <span className="flash-title">{PHASE_NAME[phase]}</span>
+          <span className="hand">{sub[phase]}</span>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -202,28 +257,29 @@ function Clue({ state, turn: t }: { state: StateMsg; turn: PublicTurn }) {
   return (
     <section className="clue-card">
       <div className="giver">
-        <Mark look={giver} size={40} />
+        <Mark look={giver} size={58} />
         <div>
+          <p className="label">CLUE-GIVER</p>
           <p className="giver-name">{giver.name}</p>
-          <p className="label">{say[g.phase]}</p>
+          <p className="hand giver-say">{say[g.phase]}</p>
         </div>
       </div>
       <div className="clues">
         <AnimatePresence mode="popLayout">
           {t.clue1 ? (
-            <motion.p key="c1" className="clue one" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease }}>
-              <span className="mono dim">1</span>{t.clue1}
+            <motion.p key="c1" className="clue one" initial={{ opacity: 0, scale: 1.5, rotate: -6 }} animate={{ opacity: 1, scale: 1, rotate: -1.5 }} transition={{ type: 'spring', stiffness: 300, damping: 20 }}>
+              <span className="clue-n mono">01</span><span className="clue-w">{t.clue1}</span>
             </motion.p>
           ) : (
-            <motion.p key="wait" className="clue waiting" exit={{ opacity: 0 }}><span className="mono dim">1</span><span className="dots" aria-label="waiting">···</span></motion.p>
+            <motion.p key="wait" className="clue waiting" exit={{ opacity: 0 }}><span className="clue-n mono">01</span><span className="dots" aria-label="waiting">···</span></motion.p>
           )}
           {t.clue2 && (
-            <motion.p key="c2" className="clue two" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease }}>
-              <span className="mono dim">2</span>{t.clue2}
+            <motion.p key="c2" className="clue two" initial={{ opacity: 0, scale: 1.6, rotate: 8 }} animate={{ opacity: 1, scale: 1, rotate: 1.5 }} transition={{ type: 'spring', stiffness: 300, damping: 18 }}>
+              <span className="clue-n mono">02</span><span className="clue-w">{t.clue2}</span><Burst className="new-burst">NEW</Burst>
             </motion.p>
           )}
-          {g.phase === 'clue2' && <motion.p key="w2" className="clue waiting" exit={{ opacity: 0 }}><span className="mono dim">2</span><span className="dots">···</span></motion.p>}
-          {t.passed && <p key="pass" className="clue passed"><span className="mono dim">2</span>passed</p>}
+          {g.phase === 'clue2' && <motion.p key="w2" className="clue waiting" exit={{ opacity: 0 }}><span className="clue-n mono">02</span><span className="dots">···</span></motion.p>}
+          {t.passed && <p key="pass" className="clue passed"><span className="clue-n mono">02</span><span className="hand">passed!</span></p>}
         </AnimatePresence>
       </div>
     </section>
@@ -237,15 +293,16 @@ function Progress({ state, turn: t }: { state: StateMsg; turn: PublicTurn }) {
   const done = t.guessers.length - g.waiting.length;
   return (
     <section className="progress">
-      <p className="label">{round ? 'SECOND' : 'FIRST'} GUESSES <b className="mono">{done}/{t.guessers.length}</b></p>
+      <p className="label">{round ? 'SECOND' : 'FIRST'} MARKERS <b className="mono">{done}/{t.guessers.length}</b></p>
+      <div className="meter" aria-hidden><i style={{ width: `${(done / Math.max(1, t.guessers.length)) * 100}%` }} /></div>
       <ul className="who">
         {t.guessers.map((k) => {
           const m = t.markers.find((x) => x.key === k && x.round === round);
           return (
             <li key={k} className={m ? 'in' : ''}>
-              <Mark look={lookOf(state, k)} size={26} />
+              <Mark look={lookOf(state, k)} size={30} second={round === 1} />
               <span>{keyName(state, k)}</span>
-              <span className="mono dim">{m ? coord(m.cell) : '...'}</span>
+              <span className="mono">{m ? coord(m.cell) : '...'}</span>
             </li>
           );
         })}
@@ -258,14 +315,14 @@ function Scores({ state }: { state: StateMsg }) {
   const rows = standings(state);
   return (
     <section className="scores">
-      <p className="label">SCORES</p>
+      <p className="label">LEADERBOARD</p>
       <ol>
         {rows.map((r, k) => (
           <motion.li key={r.key} layout transition={spring}>
             <span className="mono dim">{k + 1}</span>
-            <Mark look={r.look} size={24} />
+            <Mark look={r.look} size={26} />
             <span className="s-name">{r.look.name}</span>
-            <b className="mono"><Count to={r.score} /></b>
+            <b className="num"><Count to={r.score} /></b>
           </motion.li>
         ))}
       </ol>
@@ -281,22 +338,21 @@ function RevealCard({ state, turn: t }: { state: StateMsg; turn: PublicTurn }) {
   for (const m of t.markers) byKey.set(m.key, (byKey.get(m.key) ?? 0) + (m.points ?? 0));
   const rows = [...byKey].sort((a, b) => b[1] - a[1]);
   return (
-    <motion.section className="reveal-card" initial={{ opacity: 0, x: 40 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.5, ease, delay: 1 }} aria-live="polite">
-      <div className="sample" style={{ background: BOARD[target].hex }}>
-        <span className="mono">{coord(target)}</span>
-        <span className="mono">{BOARD[target].hex}</span>
-      </div>
+    <motion.section className="reveal-card" initial={{ opacity: 0, x: 60, rotate: 3 }} animate={{ opacity: 1, x: 0, rotate: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.6, ease, delay: 1.6 }} aria-live="polite">
+      <p className="label">THE TARGET WAS</p>
+      <Chip i={target} label={`“${t.clue1}”${t.clue2 ? ` / “${t.clue2}”` : ''}`} className="reveal-chip" />
       <Readout i={target} />
-      <p className="label">"{t.clue1}"{t.clue2 ? ` then "${t.clue2}"` : ''}</p>
       <ul className="tally">
-        {rows.map(([k, p]) => (
-          <li key={k}><Mark look={lookOf(state, k)} size={24} /><span>{keyName(state, k)}</span><b className="mono">+{p}</b></li>
+        {rows.map(([k, p], j) => (
+          <motion.li key={k} initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 2.1 + j * 0.1, ...spring }}>
+            <Mark look={lookOf(state, k)} size={30} /><span>{keyName(state, k)}</span><b className={`num${p ? '' : ' dim'}`}>+{p}</b>
+          </motion.li>
         ))}
-        <li className="giver-row"><Mark look={lookOf(state, t.giverKey)} size={24} /><span>{keyName(state, t.giverKey)} <span className="dim">(clue)</span></span><b className="mono">+{t.giverPoints}</b></li>
+        <li className="giver-row"><Mark look={lookOf(state, t.giverKey)} size={30} /><span>{keyName(state, t.giverKey)} <span className="hand dim">for the clue</span></span><b className="num">+{t.giverPoints}</b></li>
       </ul>
       {t.card && <p className="label">CARD {t.card.id} / {THEMES[t.card.theme].name.toUpperCase()}</p>}
-      <div className="card-row">{t.card?.targets.map((i) => <span key={i} className={i === target ? 'on' : ''}><Swatch i={i} /></span>)}</div>
-      {g.paused === null && <p className="label">NEXT TURN IN {Math.ceil(left / 1000)}</p>}
+      <div className="card-row">{t.card?.targets.map((i) => <i key={i} className={i === target ? 'on' : ''} style={{ background: BOARD[i].hex }} title={coord(i)} />)}</div>
+      {g.paused === null && <p className="countdown"><span className="mono">NEXT TURN IN</span><b className="num">{Math.ceil(left / 1000)}</b></p>}
     </motion.section>
   );
 }
@@ -324,31 +380,40 @@ function Over({ state }: { state: StateMsg }) {
   return (
     <main className="over">
       <section className="over-win">
-        <motion.h1 className="win-name" initial={{ opacity: 0, letterSpacing: '0.3em' }} animate={{ opacity: 1, letterSpacing: '-0.02em' }} transition={{ duration: 1.1, ease }}>
-          {winners.map((x) => x.look.name).join(' & ')}
-        </motion.h1>
+        <p className="hand over-hand">the results are in</p>
+        <p className="label">{winners.length > 1 ? 'JOINT WINNERS' : 'WINNER'} / FINAL PLATE</p>
+        <div className="win-wrap">
+          <motion.h1 className="win-name" initial={{ opacity: 0, scale: 1.4, rotate: -4 }} animate={{ opacity: 1, scale: 1, rotate: -2 }} transition={{ type: 'spring', stiffness: 160, damping: 14 }}>
+            {winners.map((x) => x.look.name).join(' & ')}
+          </motion.h1>
+          <Brush className="win-brush" />
+          <motion.span className="win-burst" initial={{ scale: 0, rotate: -40 }} animate={{ scale: 1, rotate: 10 }} transition={{ delay: 0.6, type: 'spring', stiffness: 260, damping: 12 }}>
+            <Burst><b className="num">{top}</b><span className="mono">PTS</span></Burst>
+          </motion.span>
+          <Star className="deco w1" /><StarLine className="deco w2" />
+        </div>
         <p className="win-line">{winners.length > 1 ? 'share the sharpest eye in the room.' : 'has the sharpest eye in the room.'}</p>
         <ol className="final">
           {rows.map((x, k) => (
-            <motion.li key={x.key} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.6 + k * 0.08, ...spring }} className={x.score === top ? 'top' : ''}>
-              <span className="mono dim">{k + 1}</span><Mark look={x.look} size={32} /><span>{x.look.name}</span><b className="mono"><Count to={x.score} ms={1500} /></b>
+            <motion.li key={x.key} initial={{ opacity: 0, x: -30 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.8 + k * 0.08, ...spring }} className={x.score === top ? 'top' : ''}>
+              <span className="mono dim">{String(k + 1).padStart(2, '0')}</span><Mark look={x.look} size={36} /><span>{x.look.name}</span><b className="num"><Count to={x.score} ms={1500} /></b>
             </motion.li>
           ))}
         </ol>
         {state.audience !== 'player' && <p className="hint">Host: rematch or back to the lobby from the controls (H).</p>}
       </section>
       <section className="over-recap">
-        <h2 className="label">MATCH NOTES</h2>
+        <h2 className="display over-h">Match notes<Reg className="over-reg" /></h2>
         <ul className="notes">
-          {r.best && <Note label="BEST GUESS" i={r.best.m.cell} target={r.best.t.target!}>{keyName(state, r.best.m.key)} on "{r.best.m.round ? r.best.t.clue2 : r.best.t.clue1}", {r.best.m.points ? `+${r.best.m.points}` : 'no points'}</Note>}
-          {r.closest && <li><span className="label">CLOSEST ON AVERAGE</span><p><b>{keyName(state, r.closest[0])}</b>, {Math.round(r.closest[1] * 100)} units of colour off per guess</p></li>}
-          {r.clueBy && <Note label="BEST CLUE" i={r.clueBy.target!} target={r.clueBy.target!}>"{r.clueBy.clue1}" by {nameOf(state, r.clueBy.giver)}, {plural(r.clueBy.giverPoints ?? 0, 'point')}</Note>}
-          {r.wild && <Note label="WILDEST INTERPRETATION" i={r.wild.m.cell} target={r.wild.t.target!}>{keyName(state, r.wild.m.key)} read "{r.wild.m.round ? r.wild.t.clue2 : r.wild.t.clue1}" as this</Note>}
+          {r.best && <Note label="Closest guess" i={r.best.m.cell} target={r.best.t.target!}>{keyName(state, r.best.m.key)} on “{r.best.m.round ? r.best.t.clue2 : r.best.t.clue1}”, {r.best.m.points ? `+${r.best.m.points}` : 'no points'}</Note>}
+          {r.closest && <li className="note"><span className="label">MOST ACCURATE</span><p className="note-big">{keyName(state, r.closest[0])}</p><p>{Math.round(r.closest[1] * 100)} units of colour off per guess, on average</p></li>}
+          {r.clueBy && <Note label="Best clue" i={r.clueBy.target!} target={r.clueBy.target!}>“{r.clueBy.clue1}” by {nameOf(state, r.clueBy.giver)}, {plural(r.clueBy.giverPoints ?? 0, 'point')}</Note>}
+          {r.wild && <Note label="Most surprising guess" i={r.wild.m.cell} target={r.wild.t.target!}>{keyName(state, r.wild.m.key)} read “{r.wild.m.round ? r.wild.t.clue2 : r.wild.t.clue1}” as this</Note>}
         </ul>
         <h2 className="label">EVERY TARGET</h2>
         <ul className="targets">
           {state.game!.turns.filter((t) => t.target !== null).map((t, k) => (
-            <li key={k} title={`${t.clue1}${t.clue2 ? ` / ${t.clue2}` : ''}`}><i style={{ background: BOARD[t.target!].hex }} /><span>{t.clue1}</span></li>
+            <li key={k} title={`${t.clue1}${t.clue2 ? ` / ${t.clue2}` : ''}`}><Chip i={t.target!} label={t.clue1 ?? ''} /></li>
           ))}
         </ul>
       </section>
@@ -358,9 +423,12 @@ function Over({ state }: { state: StateMsg }) {
 
 function Note({ label, i, target, children }: { label: string; i: number; target: number; children: React.ReactNode }) {
   return (
-    <li>
-      <span className="label">{label}</span>
-      <div className="pair"><i style={{ background: BOARD[i].hex }} title={coord(i)} />{i !== target && <i style={{ background: BOARD[target].hex }} title={coord(target)} />}</div>
+    <li className="note">
+      <span className="label">{label.toUpperCase()}</span>
+      <div className="pair">
+        <span><i style={{ background: BOARD[i].hex }} /><span className="mono">{i === target ? 'TARGET' : 'GUESS'} {coord(i)}</span></span>
+        {i !== target && <span><i style={{ background: BOARD[target].hex }} /><span className="mono">TARGET {coord(target)}</span></span>}
+      </div>
       <p>{children}</p>
     </li>
   );

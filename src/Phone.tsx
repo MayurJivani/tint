@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BOARD, COLS, ROWS } from '../shared/board.ts';
+import { THEMES } from '../shared/cards.ts';
 import { clueProblem } from '../shared/clue.ts';
 import { INKS, SHAPES, type Shape } from '../shared/config.ts';
 import { keyOf } from '../shared/engine.ts';
@@ -9,8 +10,9 @@ import { EVENTS, type StateMsg } from '../shared/protocol.ts';
 import { Connection, Controls, Notice, go } from './App.tsx';
 import { HostPanel } from './Host.tsx';
 import { bindWith, buzz, call, clearState, hostToken, pref, savePref, saveSeat, seat, socket, takeHostKey, useGameState } from './net.ts';
+import { Burst, Reg, Star } from './art.tsx';
 import { sfx } from './sound.ts';
-import { Board, Icon, Mark, Readout, Swatch, Wordmark, coord, ease, keyName, lookOf, marksOf, nameOf, spring, standings } from './ui.tsx';
+import { Board, Chip, Icon, Mark, Readout, Swatch, Wordmark, coord, ease, keyName, lookOf, marksOf, nameOf, spring, standings } from './ui.tsx';
 
 export function Phone({ code: initial }: { code: string }) {
   const state = useGameState();
@@ -47,7 +49,7 @@ export function Phone({ code: initial }: { code: string }) {
       <header className="phone-top">
         <Mark look={lookOf(state, state.you.id)} size={28} />
         <span className="p-name">{nameOf(state, state.you.id)}</span>
-        <span className="p-score mono">{state.game ? `${state.game.scores[keyOf({ config: state.config, team: state.game.team }, state.you.id)] ?? 0} PTS` : state.code}</span>
+        <span className="p-score">{state.game ? <><b className="num">{state.game.scores[keyOf({ config: state.config, team: state.game.team }, state.you.id)] ?? 0}</b><span className="mono">PTS</span></> : <span className="mono">ROOM {state.code}</span>}</span>
         <Connection />
         <Controls />
         {state.host && <button className="icon-btn" aria-label="Host controls" aria-expanded={sheet} onClick={() => setSheet(!sheet)}>
@@ -106,15 +108,18 @@ function Join({ code: initial, onJoined }: { code: string; onJoined: (code: stri
   }
   const look = { ink: inkIx, shape, letter: (name.trim()[0] ?? '?').toUpperCase(), name: name || 'You' };
   return (
-    <main className="join">
-      <Wordmark size="m" />
+    <main className="join grain">
+      <div className="join-head">
+        <Wordmark size="l" />
+        <p className="hand join-hand">pick your shade<Star className="join-star" /></p>
+      </div>
       <form onSubmit={join} className="join-form">
         {!initial && (
           <label className="field"><span>Room code</span>
             <input className="input mono code-input" value={clean} onChange={(e) => setCode(e.target.value)} placeholder="CODE" autoCapitalize="characters" autoComplete="off" />
           </label>
         )}
-        {initial && <p className="label">ROOM <b className="mono">{clean}</b></p>}
+        {initial && <p className="room-line"><span className="mono">ROOM</span><b>{clean}</b></p>}
         <label className="field"><span>Your name</span>
           <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={14} autoComplete="nickname" placeholder="Name" />
         </label>
@@ -130,12 +135,17 @@ function Join({ code: initial, onJoined }: { code: string; onJoined: (code: stri
 function LookPicker({ look, taken, setInk, setShape }: { look: { ink: number; shape: Shape; letter: string; name: string }; taken: Set<number>; setInk: (k: number) => void; setShape: (s: Shape) => void }) {
   return (
     <div className="look">
-      <div className="look-preview"><Mark look={look} size={64} /><span className="label">{INKS[look.ink].name.toUpperCase()} {look.shape.toUpperCase()}</span></div>
+      <div className="look-preview">
+        <motion.span key={`${look.ink}-${look.shape}`} initial={{ scale: 0.6, rotate: -20 }} animate={{ scale: 1, rotate: -4 }} transition={{ type: 'spring', stiffness: 400, damping: 14 }}><Mark look={look} size={72} /></motion.span>
+        <span className="look-name"><span className="mono">YOUR MARKER</span><b>{INKS[look.ink].name} {look.shape}</b></span>
+      </div>
       <p className="label">MARKER INK</p>
       <div className="inks" role="radiogroup" aria-label="Marker ink">
         {INKS.map((x, k) => (
           <button type="button" key={x.name} role="radio" aria-checked={look.ink === k} aria-label={`${x.name}${taken.has(k) && look.ink !== k ? ', taken' : ''}`}
-            disabled={taken.has(k) && look.ink !== k} className={`ink${look.ink === k ? ' on' : ''}`} style={{ background: x.hex }} onClick={() => setInk(k)} />
+            disabled={taken.has(k) && look.ink !== k} className={`ink${look.ink === k ? ' on' : ''}`} onClick={() => setInk(k)}>
+            <i style={{ background: x.hex }} /><span className="mono">{x.name}</span>
+          </button>
         ))}
       </div>
       <p className="label">MARKER SHAPE</p>
@@ -184,7 +194,7 @@ function PhoneLobby({ state }: { state: StateMsg }) {
   const set = async (ink: number, shape: Shape) => { const r = await call(EVENTS.look, { ink, shape }); setError(r.ok ? '' : r.error); if (r.ok) sfx.tap(); };
   return (
     <div className="p-lobby">
-      <h1>You're in. Watch the TV.</h1>
+      <h1 className="display p-h">You're in. Watch the TV.</h1>
       <p className="sub">{state.players.length < 3 ? 'Waiting for at least three players.' : 'Waiting for the host to start.'}</p>
       {state.config.mode === 'teams' && (
         <div className="seg" role="radiogroup" aria-label="Your team">
@@ -209,9 +219,10 @@ function Wait({ state }: { state: StateMsg }) {
   const mine = t.markers.filter((m) => m.key === keyOf({ config: state.config, team: g.team }, state.you!.id));
   return (
     <div className="p-wait">
-      <Mark look={lookOf(state, g.giver!)} size={56} />
-      <h1>{g.phase === 'pick' ? `${giver} is choosing a colour.` : `${giver} is thinking of two words.`}</h1>
-      {t.clue1 && <p className="clue-big">“{t.clue1}”</p>}
+      <motion.span className="wait-mark" animate={{ rotate: [-6, 6, -6] }} transition={{ duration: 2.4, repeat: Infinity, ease: 'easeInOut' }}><Mark look={lookOf(state, g.giver!)} size={84} /></motion.span>
+      <p className="label">CLUE-GIVER</p>
+      <h1 className="display p-h">{g.phase === 'pick' ? `${giver} is choosing a colour.` : `${giver} is thinking of two words.`}</h1>
+      {t.clue1 && <p className="clue-big"><span className="clue-n mono">01</span>{t.clue1}</p>}
       {mine.length > 0 && <p className="sub">Your marker: {mine.map((m) => coord(m.cell)).join(', ')}</p>}
       {!t.guessers.includes(keyOf({ config: state.config, team: g.team }, state.you!.id)) && t.tiebreak && <p className="sub">Tie-break turn. You watch this one.</p>}
     </div>
@@ -253,8 +264,8 @@ function Giver({ state }: { state: StateMsg }) {
   if (g.phase === 'guess1' || g.phase === 'guess2') {
     return (
       <div className="p-giver">
-        <p className="kicker mono">YOUR CLUE IS OUT</p>
-        <p className="clue-big">“{g.phase === 'guess1' ? t.clue1 : t.clue2}”</p>
+        <p className="hand giver-hand">your clue is out</p>
+        <p className="clue-big">{g.phase === 'guess1' ? t.clue1 : t.clue2}</p>
         <p className="sub">{t.guessers.length - g.waiting.length} of {t.guessers.length} markers down. Keep a straight face.</p>
         <Board marks={marksOf(state, t.markers)} mine={target} className="mini" />
         {target !== null && <p className="label">YOUR TARGET <Swatch i={target} /></p>}
@@ -264,19 +275,31 @@ function Giver({ state }: { state: StateMsg }) {
 
   return (
     <div className="p-giver">
-      {second && <h1>Second clue.</h1>}
+      {second && <div className="role-head"><p className="hand">round two</p><h1 className="display p-h">Second clue.</h1></div>}
       {!second && card && (
         <>
-          <h1>You're the clue-giver. Pick one colour; only you can see this card.</h1>
+          <div className="role-head">
+            <p className="hand">it's your turn</p>
+            <h1 className="display p-h">You're the clue-giver.</h1>
+            <p className="sub">Pick one colour. Only you can see this card.</p>
+          </div>
           <motion.div className="card" key={card.id} initial={{ rotateY: 90, opacity: 0 }} animate={{ rotateY: 0, opacity: 1 }} transition={{ duration: 0.5, ease }}>
-            <div className="card-head mono"><span>TINT / CARD {card.id}</span><span>{card.theme.toUpperCase()}</span></div>
+            <div className="card-head">
+              <span className="card-id">{card.id}</span>
+              <span className="mono">TINT COLOUR ARCHIVE<br />{THEMES[card.theme].name.toUpperCase()} / {'●'.repeat(card.difficulty)}{'○'.repeat(3 - card.difficulty)}</span>
+              <Reg className="card-reg" />
+            </div>
             <div className="card-grid" role="radiogroup" aria-label="Choose your target colour">
               {card.targets.map((i, k) => (
-                <button key={i} role="radio" aria-checked={slot === k} className={`target${slot === k ? ' on' : ''}`} onClick={() => { setSlot(k); sfx.tap(); buzz(10); }}>
-                  <i style={{ background: BOARD[i].hex }} />
-                  <span className="mono">{BOARD[i].id}</span>
-                  <Readout i={i} />
-                </button>
+                <motion.button key={i} role="radio" aria-checked={slot === k} className={`target${slot === k ? ' on' : ''}`} onClick={() => { setSlot(k); sfx.pick(); buzz(10); }}
+                  whileTap={{ scale: 0.96 }} animate={{ y: slot === k ? -6 : 0, rotate: slot === k ? [-1.5, 1.5][k % 2] : 0 }} transition={spring}>
+                  <i style={{ background: BOARD[i].hex }}>{slot === k && <span className="chosen">CHOSEN<Star className="chosen-star" /></span>}</i>
+                  <span className="target-label">
+                    <b>TINT<sup>®</sup></b>
+                    <span className="mono">{BOARD[i].id} / {String.fromCharCode(65 + k)}</span>
+                    <Readout i={i} />
+                  </span>
+                </motion.button>
               ))}
             </div>
           </motion.div>
@@ -329,9 +352,9 @@ function Guess({ state }: { state: StateMsg }) {
   if (placed) {
     return (
       <div className="placed">
-        <motion.div initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={spring}><Mark look={lookOf(state, key)} size={72} second={round === 1} /></motion.div>
-        <h1>{placed.by === me ? 'Marker down.' : `${nameOf(state, placed.by)} placed your team's marker.`}</h1>
-        <p className="label">ON <Swatch i={placed.cell} /></p>
+        <motion.div className="placed-mark" initial={{ scale: 2.2, opacity: 0, y: -60 }} animate={{ scale: 1, opacity: 1, y: 0, rotate: -6 }} transition={{ type: 'spring', stiffness: 500, damping: 16 }}><Mark look={lookOf(state, key)} size={96} second={round === 1} /></motion.div>
+        <h1 className="display p-h">{placed.by === me ? 'Marker down.' : `${nameOf(state, placed.by)} placed your team's marker.`}</h1>
+        <Chip i={placed.cell} label={round ? 'Second marker' : 'First marker'} className="placed-chip" />
         <p className="sub">{g.waiting.length ? `Waiting for ${g.waiting.map((k) => keyName(state, k)).join(', ')}.` : 'Everyone is in.'}</p>
       </div>
     );
@@ -346,9 +369,10 @@ function Guess({ state }: { state: StateMsg }) {
   }
   return (
     <div className="guess">
-      <div className="guess-clue">
-        <p className="clue-big">“{round ? t.clue2 : t.clue1}”</p>
-        <p className="label">{round ? `SECOND MARKER. FIRST CLUE WAS “${t.clue1}”` : 'FIRST MARKER'}{state.config.mode === 'teams' ? '. ONE PER TEAM: TALK IT OVER' : ''}</p>
+      <div className={`guess-clue r${round}`}>
+        <p className="label">{round ? `SECOND MARKER / FIRST CLUE “${t.clue1}”` : 'FIRST MARKER'}{state.config.mode === 'teams' ? ' / ONE PER TEAM: TALK IT OVER' : ''}</p>
+        <p className="clue-big">{round ? t.clue2 : t.clue1}</p>
+        <p className="hand guess-by">says {nameOf(state, t.giver)}</p>
       </div>
       <Picker state={state} sel={sel} setSel={(i) => { setSel(i); setError(''); sfx.tap(); }} />
       <div className="dock">
@@ -356,8 +380,9 @@ function Guess({ state }: { state: StateMsg }) {
           <>
             <i className="dock-chip" style={{ background: BOARD[sel].hex }} />
             <div className="dock-info">
-              <b className="mono">{coord(sel)}</b>
-              <span className="hint">{blocked ? 'Taken. Pick another square.' : 'Selected. Nothing is placed until you confirm.'}</span>
+              <b>{coord(sel)}</b>
+              <span className="mono dim">{BOARD[sel].hex}</span>
+              <span className={`hint${blocked ? ' warn' : ''}`}>{blocked ? 'Taken. Pick another square.' : 'Not placed until you confirm.'}</span>
             </div>
             <Nudge sel={sel} setSel={setSel} />
             <button className="btn primary" disabled={busy || blocked} onClick={place}>Place</button>
@@ -446,14 +471,18 @@ function PhoneReveal({ state }: { state: StateMsg }) {
   useEffect(() => { if (pts) buzz(pts >= 3 ? [30, 60, 30, 60, 60] : [30]); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="p-reveal">
-      <p className="kicker mono">THE TARGET</p>
-      <motion.div className="sample" style={{ background: BOARD[t.target!].hex }} initial={{ clipPath: 'inset(50% 50% 50% 50%)' }} animate={{ clipPath: 'inset(0% 0% 0% 0%)' }} transition={{ duration: 0.6, ease }}>
-        <span className="mono">{coord(t.target!)}</span>
-      </motion.div>
-      <motion.p className="gain" initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ delay: 0.6, ...spring }}>+{pts}</motion.p>
+      <p className="label">THE TARGET WAS</p>
+      <div className="p-reveal-top">
+        <motion.div initial={{ clipPath: 'inset(50% 50% 50% 50%)' }} animate={{ clipPath: 'inset(0% 0% 0% 0%)' }} transition={{ duration: 0.6, ease, delay: 0.3 }}>
+          <Chip i={t.target!} label={`“${t.clue1}”`} className="reveal-chip" />
+        </motion.div>
+        <motion.span className="gain" initial={{ scale: 0, rotate: -40 }} animate={{ scale: 1, rotate: 8 }} transition={{ delay: 0.9, type: 'spring', stiffness: 300, damping: 12 }}>
+          <Burst className={pts ? '' : 'zero'}><b className="num">+{pts}</b></Burst>
+        </motion.span>
+      </div>
       <ul className="tally">
-        {mine.map((m) => <li key={m.round}><span>{m.round ? 'Second' : 'First'} marker</span><Swatch i={m.cell} /><b className="mono">+{m.points}</b></li>)}
-        {gave && <li><span>Your clue</span><span /><b className="mono">+{t.giverPoints}</b></li>}
+        {mine.map((m) => <li key={m.round}><span>{m.round ? 'Second' : 'First'} marker</span><Swatch i={m.cell} /><b className="num">+{m.points}</b></li>)}
+        {gave && <li><span>Your clue</span><span /><b className="num">+{t.giverPoints}</b></li>}
       </ul>
       <Board marks={marksOf(state, t.markers)} target={t.target} frame className="mini" />
     </div>
@@ -468,9 +497,12 @@ function PhoneOver({ state }: { state: StateMsg }) {
   const mine = rows.find((r) => r.key === key);
   return (
     <div className="p-over">
-      <h1>{mine && mine.score === top ? 'You win.' : rank ? `${['', '1st', '2nd', '3rd'][rank] ?? `${rank}th`} place.` : 'Game over.'}</h1>
+      <p className="hand">final plate</p>
+      <motion.h1 className="display over-rank" initial={{ scale: 1.5, opacity: 0, rotate: -6 }} animate={{ scale: 1, opacity: 1, rotate: -2 }} transition={{ type: 'spring', stiffness: 200, damping: 14 }}>
+        {mine && mine.score === top ? 'You win.' : rank ? `${['', '1st', '2nd', '3rd'][rank] ?? `${rank}th`} place.` : 'Game over.'}
+      </motion.h1>
       <ol className="final">
-        {rows.map((r, k) => <li key={r.key} className={r.key === key ? 'me' : ''}><span className="mono dim">{k + 1}</span><Mark look={r.look} size={24} /><span>{r.look.name}</span><b className="mono">{r.score}</b></li>)}
+        {rows.map((r, k) => <li key={r.key} className={r.key === key ? 'me' : ''}><span className="mono dim">{String(k + 1).padStart(2, '0')}</span><Mark look={r.look} size={28} /><span>{r.look.name}</span><b className="num">{r.score}</b></li>)}
       </ol>
       <p className="sub">The match notes are on the TV.</p>
     </div>

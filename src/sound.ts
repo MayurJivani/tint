@@ -51,6 +51,8 @@ const glass = (f: number, at = 0, gain = 0.14) => { tone(f, { at, dur: 0.5, gain
 export const sfx = {
   tap: () => tone(1800, { dur: 0.03, gain: 0.05, type: 'triangle' }),
   join: () => { glass(660); glass(990, 0.08, 0.1); },
+  /** A swatch picked off the card: a paper flick and a small chime. */
+  pick: () => { tone(2400, { dur: 0.025, gain: 0.06, type: 'square', slide: -1600 }); glass(1175, 0.02, 0.06); },
   /** A marker set down on the board. */
   place: () => { tone(220, { dur: 0.08, gain: 0.18, type: 'triangle', slide: -60 }); glass(1320, 0.02, 0.07); },
   /** A clue arrives. */

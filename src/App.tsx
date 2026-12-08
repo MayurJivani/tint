@@ -5,7 +5,7 @@ import { Phone } from './Phone.tsx';
 import { Tv } from './Tv.tsx';
 import { useConnected, useGameState } from './net.ts';
 import { isMuted, onMuted, setMuted } from './sound.ts';
-import { Wordmark } from './ui.tsx';
+import { Filters, Wordmark } from './ui.tsx';
 
 const navSubs = new Set<() => void>();
 addEventListener('popstate', () => navSubs.forEach((f) => f()));
@@ -26,7 +26,7 @@ export function App() {
   if (tv) page = <Tv code={tv[1].toUpperCase()} />;
   else if (join) page = <Phone code={join[1]?.toUpperCase() ?? ''} />;
   else page = <Landing />;
-  return <MotionConfig reducedMotion={reduced ? 'always' : 'user'}>{page}</MotionConfig>;
+  return <MotionConfig reducedMotion={reduced ? 'always' : 'user'}><Filters />{page}</MotionConfig>;
 }
 
 export function Controls() {
@@ -52,8 +52,8 @@ export function Connection() {
 export function Notice({ title, body, action }: { title: string; body?: string; action?: React.ReactNode }) {
   return (
     <main className="notice">
-      <Wordmark size="m" />
-      <h1>{title}</h1>
+      <Wordmark size="l" />
+      <h1 className="display">{title}</h1>
       {body && <p className="sub">{body}</p>}
       {action ?? <a className="btn" href="/">Front page</a>}
     </main>

@@ -17,17 +17,35 @@ export function ink(hex: string) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.22 ? '#141414' : '#F2F1EC';
 }
 
-/** One hue column of the board, light to dark: the wordmark's four tiles. */
-export const WM_TILES = [1, 5, 10, 15].map((r) => BOARD[r * COLS + 12].hex);
-
 export function Wordmark({ size = 'm' }: { size?: 's' | 'm' | 'l' | 'xl' }) {
-  // Every letter is the same grey. The tiles make them look different: it's all relative.
   return (
-    <span className={`wordmark wm-${size}`} aria-label="TINT">
-      {'TINT'.split('').map((l, k) => (
-        <span key={k} className="wm-l" style={{ background: WM_TILES[k] }} aria-hidden>{l}</span>
-      ))}
+    <span className={`wordmark wm-${size}`} role="img" aria-label="TINT">
+      {'TINT'.split('').map((l, k) => <span key={k} className="wm-l" aria-hidden>{l}</span>)}
     </span>
+  );
+}
+
+/** The roughen filter the wordmark and brush type use. Mounted once by the app. */
+export function Filters() {
+  return (
+    <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden focusable="false">
+      <filter id="rough"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="4" /><feDisplacementMap in="SourceGraphic" scale="5" /></filter>
+    </svg>
+  );
+}
+
+/** A colour identification chip, like a swatch-book page: the sample, then a printed label. */
+export function Chip({ i, label, note, className = '' }: { i: number; label?: string; note?: React.ReactNode; className?: string }) {
+  const c = BOARD[i];
+  return (
+    <figure className={`chip-card ${className}`}>
+      <i className="chip-swatch" style={{ background: c.hex }}>{note}</i>
+      <figcaption>
+        <b>TINT<sup>®</sup></b>
+        <span className="mono">{c.id} / {c.hex}</span>
+        {label && <span className="chip-name">{label}</span>}
+      </figcaption>
+    </figure>
   );
 }
 
@@ -146,15 +164,27 @@ export function Board({
       ))}
       <AnimatePresence>
         {frame && target !== null && (
-          <motion.div key={`ring-${target}`} className="zone ring1" style={span(target, 2)} initial={{ opacity: 0, scale: 1.4 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.5, ease, delay: 0.5 }} aria-hidden />
+          <motion.div key={`ring-${target}`} className="zone ring1" style={span(target, 2)} initial={{ opacity: 0, scale: 1.4 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.5, ease, delay: 1.05 }} aria-hidden />
         )}
         {frame && target !== null && (
-          <motion.div key={`frame-${target}`} className="zone frame" style={span(target, 1)} initial={{ opacity: 0, scale: 1.8 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.55, ease, delay: 0.3 }} aria-hidden />
+          <motion.div key={`frame-${target}`} className="zone frame" style={span(target, 1)} initial={{ opacity: 0, scale: 1.8 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.55, ease, delay: 0.8 }} aria-hidden />
         )}
         {target !== null && (
-          <motion.div key={`target-${target}`} className="zone target" style={span(target, 0)} initial={{ opacity: 0, scale: 3 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.45, ease }} aria-hidden />
+          // A beat of silence, then the target lands.
+          <motion.div key={`target-${target}`} className="zone target" style={span(target, 0)} initial={{ opacity: 0, scale: 3 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.45, ease, delay: 0.35 }} aria-hidden>
+            {frame && <span className={`zone-tag${Math.floor(target / COLS) < 2 ? ' below' : ''}`}>TARGET</span>}
+          </motion.div>
         )}
       </AnimatePresence>
+      {frame && target !== null && marks.length > 0 && (
+        // How far each guess landed: a thread from marker to target, drawn after the frame settles.
+        <svg className="threads" viewBox={`0 0 ${COLS} ${ROWS}`} preserveAspectRatio="none" aria-hidden>
+          {marks.map((m, k) => {
+            const [x1, y1, x2, y2] = [(m.marker.cell % COLS) + 0.5, Math.floor(m.marker.cell / COLS) + 0.5, (target % COLS) + 0.5, Math.floor(target / COLS) + 0.5];
+            return <motion.path key={`${m.marker.key}-${m.marker.round}`} d={`M${x1} ${y1}L${x2} ${y2}`} initial={{ pathLength: 0, opacity: 0 }} animate={{ pathLength: 1, opacity: 1 }} transition={{ delay: 1.4 + k * 0.08, duration: 0.6, ease }} />;
+          })}
+        </svg>
+      )}
       {mine !== null && <div className="zone mine" style={span(mine, 0)} aria-hidden />}
       {selected !== null && <div className="zone selected" style={span(selected, 0)} aria-hidden />}
       <AnimatePresence>
@@ -163,7 +193,7 @@ export function Board({
             initial={{ opacity: 0, y: '-60%', scale: 1.6 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, scale: 0.4 }} transition={spring}>
             <Mark look={m.look} size="86%" second={m.marker.round === 1} />
             {labelPoints && m.marker.points !== null && (
-              <motion.b className={`pts p${m.marker.points}`} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.9, ...spring }}>
+              <motion.b className={`pts p${m.marker.points}`} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 2, ...spring }}>
                 {m.marker.points ? `+${m.marker.points}` : '0'}
               </motion.b>
             )}
