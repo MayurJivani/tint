@@ -10,10 +10,10 @@ import { EVENTS, type StateMsg } from '../shared/protocol.ts';
 import { Connection, Controls, Notice, go } from './App.tsx';
 import { HostPanel } from './Host.tsx';
 import { JoinBy } from './JoinBy.tsx';
-import { bindWith, buzz, call, clearState, hostToken, pref, savePref, saveSeat, seat, socket, takeHostKey, useGameState } from './net.ts';
+import { bindWith, buzz, call, clearState, clubError, hostToken, pref, savePref, saveSeat, seat, socket, takeHostKey, useGameState } from './net.ts';
 import { Burst, Reg, Star } from './art.tsx';
 import { sfx } from './sound.ts';
-import { Board, Chip, Icon, Mark, Readout, Swatch, Wordmark, coord, ease, keyName, lookOf, marksOf, nameOf, spring, standings } from './ui.tsx';
+import { Board, Chip, ClubChip, Icon, Mark, Readout, Swatch, Wordmark, coord, ease, keyName, lookOf, marksOf, nameOf, spring, standings } from './ui.tsx';
 
 export function Phone({ code: initial }: { code: string }) {
   const state = useGameState();
@@ -79,7 +79,7 @@ function Join({ code: initial, onJoined }: { code: string; onJoined: (code: stri
   const [inkIx, setInk] = useState(pref('ink', 5));
   const [shape, setShape] = useState<Shape>(pref('shape', 'circle'));
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(clubError);
   const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
   // Peek at the room so taken inks show as taken. The TV view is public, so this reveals nothing new.
   useEffect(() => {
@@ -114,6 +114,7 @@ function Join({ code: initial, onJoined }: { code: string; onJoined: (code: stri
         <Wordmark size="l" />
         <p className="hand join-hand">pick your shade<Star className="join-star" /></p>
       </div>
+      <ClubChip join />
       <form onSubmit={join} className="join-form">
         {!initial && (
           <label className="field"><span>Room code</span>

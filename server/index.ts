@@ -4,6 +4,8 @@ import { mkdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, extname, join, normalize, sep } from 'node:path';
 import { Server } from 'socket.io';
+import { clubAuth } from './club.ts';
+import { createClubSso } from './club-sso.js';
 import { attach, originAllowed } from './sessions.ts';
 
 const PORT = Number(process.env.PORT ?? 4521);
@@ -26,7 +28,11 @@ const TYPES: Record<string, string> = {
   '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.woff': 'font/woff', '.webmanifest': 'application/manifest+json',
 };
 
+// PUBLIC_URL defaults to the Vite dev origin, which proxies /auth/club here.
+const club = clubAuth(createClubSso({ client: 'tint', publicUrl: process.env.PUBLIC_URL ?? 'http://localhost:5199', clubUrl: process.env.CLUB_URL }));
+
 const http = createServer(async (req, res) => {
+  if (await club(req, res)) return;
   if (!PROD) {
     res.writeHead(404).end('Run the client with `npm run dev:web`.');
     return;

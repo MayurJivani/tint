@@ -96,6 +96,19 @@ input { caret-color: var(--pink); }
 .chip-card .mono { font-size: .72em; letter-spacing: .04em; }
 .chip-name { font-size: .78em; font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* ---- Futile Club: the same swatch-book chip, Nil the club cat on a black sample ------------------------------ */
+.club-chip { justify-self: start; display: inline-flex; align-items: stretch; gap: .75em; max-width: 100%; min-height: 60px; padding: 5px; background: var(--white); color: var(--ink); text-decoration: none; box-shadow: 6px 6px 0 #ff2d87; transform: rotate(-1.2deg); transition: transform .15s, box-shadow .15s; }
+.club-swatch { flex: none; width: 3.6em; display: grid; place-items: center; background: var(--ink); }
+.club-cat { display: block; width: 78%; transition: transform .2s; }
+.club-cap { display: grid; align-content: center; gap: .15em; min-width: 0; padding-right: .9em; line-height: 1.05; }
+.club-cap .mono { font-size: .62rem; letter-spacing: .12em; color: #6b665c; }
+.club-cap b { font-family: var(--display); font-weight: 400; font-size: 1.25rem; letter-spacing: .03em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+a.club-chip:hover { transform: translate(-2px, -3px) rotate(-2.4deg); box-shadow: 9px 9px 0 #ff2d87; }
+a.club-chip:hover .club-cat { transform: rotate(-10deg) scale(1.1); }
+a.club-chip:active { transform: translate(3px, 3px) rotate(-1.2deg); box-shadow: 1px 1px 0 #ff2d87; }
+.club-chip.on { box-shadow: 6px 6px 0 var(--acid); }
+@media (prefers-reduced-motion: reduce) { .club-chip, .club-cat { transition: none; } a.club-chip:hover, a.club-chip:active { transform: rotate(-1.2deg); } a.club-chip:hover .club-cat { transform: none; } }
+
 /* ---- Readouts -------------------------------------------------------------------------------------------- */
 .readout { font-size: .72rem; color: var(--dim); letter-spacing: .04em; white-space: nowrap; }
 .plate-cap { display: flex; justify-content: space-between; gap: 1em; font-family: var(--mono); font-size: .7rem; letter-spacing: .1em; color: var(--dim); text-transform: uppercase; border-top: 2px solid var(--paper); padding-top: .5em; }

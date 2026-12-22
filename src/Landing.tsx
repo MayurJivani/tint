@@ -4,9 +4,9 @@ import { EVENTS } from '../shared/protocol.ts';
 import { Controls, go } from './App.tsx';
 import { Arrow, Brush, Reg, Scribble, Star, StarLine, Ticker, Window } from './art.tsx';
 import { JoinBy } from './JoinBy.tsx';
-import { call, saveHostToken } from './net.ts';
+import { call, clubError, saveHostToken } from './net.ts';
 import { sfx } from './sound.ts';
-import { Board, Chip, Wordmark, type BoardMark } from './ui.tsx';
+import { Board, Chip, ClubChip, Wordmark, type BoardMark } from './ui.tsx';
 
 const STEPS = [
   ['01', 'Card', 'The clue-giver gets four colours on their phone and secretly picks one.'],
@@ -29,7 +29,7 @@ const DEMO: BoardMark[] = ([
 export function Landing() {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(clubError);
   const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
 
   async function create() {
@@ -65,6 +65,7 @@ export function Landing() {
             </form>
           </div>
           <JoinBy onCode={(c) => go(`/j/${c}`)} />
+          <ClubChip />
           {error && <p className="error" role="alert">{error}</p>}
           <p className="mono dim hero-meta">3 TO 10 PLAYERS / ONE TV / EVERYONE'S PHONE</p>
         </div>

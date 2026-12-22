@@ -73,3 +73,16 @@ export function takeHostKey(code: string) {
 }
 
 export const buzz = (ms: number | number[]) => { try { navigator.vibrate?.(ms); } catch { /* unsupported */ } };
+
+/** Futile Club player set by /auth/club/callback, if signed in. */
+export const clubPlayer = (): { sub: string; name: string } | null => {
+  const v = document.cookie.match(/(?:^|; )tint_club=([^;]+)/)?.[1];
+  try { return v ? JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(v.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)))) : null; } catch { return null; }
+};
+const clubFlag = new URLSearchParams(location.search).get('club');
+if (clubFlag) {
+  const p = clubPlayer();
+  if (clubFlag === 'ok' && p?.name) savePref('name', p.name.slice(0, 14));
+  history.replaceState(null, '', location.pathname + location.hash);
+}
+export const clubError = clubFlag === 'failed' ? 'Futile Club sign-in failed. You can still play without it.' : '';
