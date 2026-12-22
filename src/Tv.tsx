@@ -9,6 +9,7 @@ import { EVENTS, type StateMsg } from '../shared/protocol.ts';
 import { Connection, Controls, Notice } from './App.tsx';
 import { Brush, Burst, Reg, Scribble, Star, StarLine } from './art.tsx';
 import { HostPanel } from './Host.tsx';
+import { AnnounceButton } from './JoinBy.tsx';
 import { bindWith, call, hostToken, socket, useGameState, useRemaining } from './net.ts';
 import { sfx } from './sound.ts';
 import { Board, Chip, Count, Icon, Mark, Qr, Readout, Wordmark, coord, ease, keyName, lookOf, marksOf, nameOf, plural, spring, standings } from './ui.tsx';
@@ -150,6 +151,7 @@ function Lobby({ state }: { state: StateMsg }) {
           <b className="big-code">{state.code}</b>
           <Star className="code-star" />
         </div>
+        <AnnounceButton code={state.code} />
         <div className="join-box">
           <div className="qr-card"><Qr url={url} /><span className="tape" aria-hidden /></div>
           <div className="join-how">

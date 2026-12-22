@@ -194,6 +194,15 @@ select.input { width: auto; }
 .code-input { width: 8.5ch; padding-inline: .3em; text-transform: uppercase; letter-spacing: .22em; text-align: center; font-size: 1.25rem; border-color: var(--paper); }
 .code-entry .btn { border-left: 0; }
 .code-entry .btn:hover:not(:disabled) { transform: none; box-shadow: none; background: var(--ink3); }
+.join-by { display: flex; flex-wrap: wrap; gap: .6em; align-items: center; }
+.join-by-why { flex-basis: 100%; }
+.tag.beta { color: var(--pink); border-color: var(--pink); font-size: .62rem; padding: .1em .4em; }
+.btn.live { border-color: var(--acid); color: var(--acid); }
+.scanner { display: grid; gap: .6em; width: min(100%, 20rem); }
+.scanner-view { position: relative; aspect-ratio: 1; background: #000; border: 2px solid var(--paper); box-shadow: 6px 6px 0 var(--pink); }
+.scanner-view video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scanner-view p { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 1.5em; text-align: center; background: rgb(0 0 0 / .8); color: var(--paper); }
+.announce { display: grid; gap: .3em; justify-items: start; }
 .hero-meta { font-size: .72rem; letter-spacing: .14em; }
 .hero-art { position: relative; font-size: clamp(.5rem, .95vw, .85rem); }
 .hero-window { transform: rotate(1deg); }

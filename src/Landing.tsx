@@ -3,6 +3,7 @@ import { COLS, guessPoints } from '../shared/board.ts';
 import { EVENTS } from '../shared/protocol.ts';
 import { Controls, go } from './App.tsx';
 import { Arrow, Brush, Reg, Scribble, Star, StarLine, Ticker, Window } from './art.tsx';
+import { JoinBy } from './JoinBy.tsx';
 import { call, saveHostToken } from './net.ts';
 import { sfx } from './sound.ts';
 import { Board, Chip, Wordmark, type BoardMark } from './ui.tsx';
@@ -63,6 +64,7 @@ export function Landing() {
               <button className="btn big" disabled={clean.length !== 4}>Join room</button>
             </form>
           </div>
+          <JoinBy onCode={(c) => go(`/j/${c}`)} />
           {error && <p className="error" role="alert">{error}</p>}
           <p className="mono dim hero-meta">3 TO 10 PLAYERS / ONE TV / EVERYONE'S PHONE</p>
         </div>

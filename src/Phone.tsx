@@ -9,6 +9,7 @@ import { keyOf } from '../shared/engine.ts';
 import { EVENTS, type StateMsg } from '../shared/protocol.ts';
 import { Connection, Controls, Notice, go } from './App.tsx';
 import { HostPanel } from './Host.tsx';
+import { JoinBy } from './JoinBy.tsx';
 import { bindWith, buzz, call, clearState, hostToken, pref, savePref, saveSeat, seat, socket, takeHostKey, useGameState } from './net.ts';
 import { Burst, Reg, Star } from './art.tsx';
 import { sfx } from './sound.ts';
@@ -119,6 +120,7 @@ function Join({ code: initial, onJoined }: { code: string; onJoined: (code: stri
             <input className="input mono code-input" value={clean} onChange={(e) => setCode(e.target.value)} placeholder="CODE" autoCapitalize="characters" autoComplete="off" />
           </label>
         )}
+        {!initial && <JoinBy onCode={setCode} />}
         {initial && <p className="room-line"><span className="mono">ROOM</span><b>{clean}</b></p>}
         <label className="field"><span>Your name</span>
           <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={14} autoComplete="nickname" placeholder="Name" />
