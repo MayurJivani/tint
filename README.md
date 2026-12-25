@@ -23,7 +23,7 @@ coordinates and directions, repeats), card themes, reveal length and display opt
 
 - `shared/board.ts`: the board. 28 hue columns spaced by perceived distance plus two neutral columns,
   16 OKLCH lightness rows, gamut-mapped to sRGB. Every square has a fixed id (`A1` to `P30`), index and hex.
-- `shared/cards.ts`: 120 original cards from a fixed seed, six themes, targets never share a frame.
+- `shared/cards.ts`: 200 original cards from a fixed seed (the first 120 unchanged since launch), five themes, targets never share a frame.
 - `shared/engine.ts`: the pure game state machine and server-side scoring.
 - `server/sessions.ts`: Socket.IO rooms, zod-checked messages, host key, seat tokens, rooms saved to
   SQLite (`node:sqlite`) so a restart keeps them. Each socket gets only what its audience may see: the card

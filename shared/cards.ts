@@ -1,5 +1,5 @@
 // Colour cards: four target squares each, all drawn from the board. Original deck, generated once from a
-// fixed seed so every server and every test deals from the same 120 cards.
+// fixed seed so every server and every test deals from the same 200 cards.
 import { BOARD, COLS, ROWS, steps } from './board.ts';
 
 export const THEMES = {
@@ -30,16 +30,17 @@ function mulberry32(seed: number) {
   };
 }
 
-const PER_THEME = 24;
+// The second batch is drawn after the first, so the original 120 cards keep their ids and targets.
+const BATCHES = [[0, 24], [24, 40]] as const;
 const HUE_COLS = COLS - 2;
 
 function build(): ColourCard[] {
   const rand = mulberry32(0x71e7);
   const pick = (a: number, b: number) => a + Math.floor(rand() * (b - a + 1));
   const cards: ColourCard[] = [];
-  for (const theme of THEME_IDS) {
+  for (const [from, to] of BATCHES) for (const theme of THEME_IDS) {
     const [lo, hi] = THEMES[theme].rows;
-    for (let k = 0; k < PER_THEME; k++) {
+    for (let k = from; k < to; k++) {
       // One target per quarter of the hue wheel, so the four never sit together.
       const sector = (s: number) => pick(Math.round((s * HUE_COLS) / 4), Math.round(((s + 1) * HUE_COLS) / 4) - 1);
       let targets: number[];

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BOARD, CELLS, COLS, ROWS, cellById, deltaE, guessPoints, inFrame, steps } from '../shared/board.ts';
-import { CARDS, cardColours } from '../shared/cards.ts';
+import { CARDS, THEMES, cardColours } from '../shared/cards.ts';
 
 test('the board is exactly 30 x 16 = 480 cells with unique ids, coordinates and colours', () => {
   assert.equal(COLS, 30);
@@ -63,5 +63,16 @@ test('the card deck: original, four distinct board cells per card, spread apart'
     for (const t of c.targets) assert.ok(Number.isInteger(t) && t >= 0 && t < 480);
     assert.deepEqual(cardColours(c).map((x) => x.hex), c.targets.map((t) => BOARD[t].hex));
     for (const a of c.targets) for (const b of c.targets) if (a !== b) assert.ok(steps(a, b) >= 3, `${c.id} targets overlap frames`);
+  }
+});
+
+test('the card deck has no duplicate or near-duplicate cards, and difficulty follows the theme', () => {
+  assert.ok(CARDS.length >= 200);
+  for (const [k, a] of CARDS.entries()) {
+    assert.equal(a.difficulty, THEMES[a.theme].difficulty, a.id);
+    for (const b of CARDS.slice(k + 1)) {
+      const shared = a.targets.filter((t) => b.targets.includes(t)).length;
+      assert.ok(shared < 3, `${a.id} and ${b.id} share ${shared} targets`);
+    }
   }
 });
