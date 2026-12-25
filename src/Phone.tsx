@@ -45,8 +45,9 @@ export function Phone({ code: initial }: { code: string }) {
   }, [code, bound === 'yes']); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (gone) return <Notice title={gone} action={<a className="btn" href="/">Front page</a>} />;
-  if (bound === 'trying' && !state) return <div className="phone boot"><Wordmark size="m" /></div>;
-  if (bound !== 'yes' || !state?.you) return <Join code={code} onJoined={(c) => { setCode(c); setBound('yes'); }} />;
+  // Until the seat's state lands, the join form must not mount: its room peek would rebind this socket as a TV.
+  if (bound !== 'no' && !state?.you) return <div className="phone boot"><Wordmark size="m" /></div>;
+  if (bound === 'no' || !state?.you) return <Join code={code} onJoined={(c) => { setCode(c); setBound('yes'); }} />;
 
   return (
     <div className="phone">
