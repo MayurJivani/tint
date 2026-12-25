@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Server } from 'socket.io';
 import { io as connect, type Socket } from 'socket.io-client';
-import { attach } from '../server/sessions.ts';
+import { attach, netKey, windowLimit } from '../server/sessions.ts';
 import { EVENTS, type StateMsg } from '../shared/protocol.ts';
 
 async function server(store = ':memory:') {
@@ -242,4 +242,50 @@ test('rooms survive a server restart; the reveal comes back paused', async () =>
   assert.equal(back.game!.phase, 'reveal');
   assert.notEqual(back.game!.paused, null);
   await second.stop();
+});
+
+test('wrong codes from one network never block a join or a reconnect to a live room', async () => {
+  const { url, stop } = await server();
+  const { code, players } = await room(url, 3);
+  const noisy = await Promise.all(Array.from({ length: 5 }, () => client(url)));
+  let refused = 0;
+  for (let k = 0; k < 65; k++) {
+    const r = await noisy[k % 5].call(EVENTS.join, { code: 'ZZZZ', name: 'Typo', ink: 0, shape: 'circle' });
+    if (/Too many/.test(r.error)) refused++;
+  }
+  assert.ok(refused > 0, 'misses do get limited');
+  const late = await client(url);
+  assert.equal((await late.call(EVENTS.join, { code, name: 'Late one', ink: 1, shape: 'star' })).ok, true);
+  const back = await client(url);
+  assert.equal((await back.call(EVENTS.resume, { code, token: players[0].token })).ok, true);
+  await stop();
+});
+
+test('one network cannot fill the server with rooms', async () => {
+  const { url, stop } = await server();
+  const screens = await Promise.all(Array.from({ length: 3 }, () => client(url)));
+  const results = [];
+  for (let k = 0; k < 12; k++) results.push(await screens[k % 3].call(EVENTS.create, {}));
+  assert.equal(results.filter((r) => r.ok).length, 10);
+  assert.match(results.at(-1).error, /Too many new rooms/);
+  await stop();
+});
+
+test('limits key IPv6 on the /64 and IPv4 on the address', () => {
+  assert.equal(netKey('2001:db8:1:2:aaaa::1'), netKey('2001:db8:1:2:ffff:1:2:3'));
+  assert.notEqual(netKey('2001:db8:1:2::1'), netKey('2001:db8:1:3::1'));
+  assert.equal(netKey('2001:db8::1'), '2001:db8:0:0::/64');
+  assert.equal(netKey('::ffff:203.0.113.9'), '203.0.113.9');
+  assert.equal(netKey('fe80::1%eth0'), 'fe80:0:0:0::/64');
+  assert.equal(netKey('203.0.113.9'), '203.0.113.9');
+});
+
+test('a flood of fresh keys does not reset a key that is still over its limit', async () => {
+  const hit = windowLimit(1, 40, 3);
+  for (const k of ['b', 'c', 'd']) hit(k);
+  await new Promise((r) => setTimeout(r, 60));
+  hit('a');
+  assert.equal(hit('a'), true, 'second hit inside the window is over');
+  hit('e'); // over the cap: the quiet keys go, 'a' stays
+  assert.equal(hit('a'), true);
 });

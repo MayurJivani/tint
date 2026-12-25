@@ -5,3 +5,8 @@ dist
 .git
 .github
 *.md
+.env*
+.claude
+.codegraph
+.mcp.json
+.impeccable

@@ -73,6 +73,17 @@ export function clientAddress(handshake: { address: string; headers: Record<stri
   return viaProxy && typeof cf === 'string' && cf ? cf : peer;
 }
 
+/** The key limits count against. IPv6 gives every household a whole /64, so per-address limits key on the /64. */
+export function netKey(ip: string): string {
+  ip = ip.split('%')[0].replace(/^::ffff:(?=\d+\.)/i, '');
+  if (!ip.includes(':')) return ip;
+  const [head, tail] = ip.split('::');
+  const h = head ? head.split(':') : [];
+  const t = tail ? tail.split(':') : [];
+  const full = tail === undefined ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t];
+  return `${full.slice(0, 4).map((x) => parseInt(x || '0', 16).toString(16)).join(':')}::/64`;
+}
+
 /** Same-site pages only: another site must not open game sockets in a visitor's browser. */
 export function originAllowed(headers: Record<string, string | string[] | undefined>): boolean {
   const origin = headers.origin;
@@ -80,14 +91,18 @@ export function originAllowed(headers: Record<string, string | string[] | undefi
   try { return new URL(origin).host === headers.host; } catch { return false; }
 }
 
-function windowLimit(max: number, ms: number) {
+export function windowLimit(max: number, ms: number, cap = 10_000) {
   const hits = new Map<string, number[]>();
   return (key: string) => {
     const now = Date.now();
     const list = (hits.get(key) ?? []).filter((t) => now - t < ms);
     list.push(now);
     hits.set(key, list);
-    if (hits.size > 10_000) hits.clear(); // memory ceiling under a flood
+    if (hits.size > cap) {
+      // Drop quiet keys first; wipe every count only when the flood is all live keys.
+      for (const [k, l] of hits) if (now - l[l.length - 1] >= ms) hits.delete(k);
+      if (hits.size > cap) hits.clear(); // memory ceiling under a flood
+    }
     return list.length > max;
   };
 }
@@ -241,12 +256,14 @@ export function attach(io: Server, { store = ':memory:', rand = cryptoRand, perI
     sessions.set(s.code, s);
   }
 
-  const joins = windowLimit(60, 60_000);
+  // Only misses are limited: a join or reconnect to a live room never is, so one noisy phone on a shared
+  // network cannot lock the rest of the party out.
   const guesses = windowLimit(30, 60_000);
+  const creates = windowLimit(10, 10 * 60_000);
   const perIp = new Map<string, number>();
 
   io.on('connection', (socket) => {
-    const ip = clientAddress(socket.handshake);
+    const ip = netKey(clientAddress(socket.handshake));
     perIp.set(ip, (perIp.get(ip) ?? 0) + 1);
     socket.on('disconnect', () => { const n = (perIp.get(ip) ?? 1) - 1; if (n > 0) perIp.set(ip, n); else perIp.delete(ip); });
     if (perIp.get(ip)! > perIpMax) { socket.disconnect(true); return; }
@@ -275,6 +292,8 @@ export function attach(io: Server, { store = ':memory:', rand = cryptoRand, perI
 
     on(EVENTS.create, CreateMsg, (msg, ack: Ack<{ code: string; token: string }>) => {
       if (++created > 5) throw new RuleError('Too many rooms from this screen. Refresh to start over.');
+      // Rooms live for hours, so an unlimited stream of new ones could take every free room.
+      if (creates(ip)) throw new RuleError('Too many new rooms from this network. Try again in a few minutes.');
       if (sessions.size >= MAX_SESSIONS) throw new RuleError('Every room is taken right now. Try again in a few minutes.');
       const config = ConfigSchema.parse({ ...DEFAULT_CONFIG, ...msg?.config });
       const token = newToken();
@@ -312,7 +331,6 @@ export function attach(io: Server, { store = ':memory:', rand = cryptoRand, perI
     });
 
     on(EVENTS.join, JoinMsg, ({ code, name, ink, shape }, ack: Ack<{ token: string; id: string }>) => {
-      if (joins(ip)) throw new RuleError('Too many joins from this network. Wait a minute.');
       const s = find(code);
       if (!s) throw new RuleError(`No room called ${code}.`);
       if (s.game && s.game.phase !== 'over') throw new RuleError('That game has already started. Wait for the next one.');
