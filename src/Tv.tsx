@@ -166,7 +166,7 @@ function Lobby({ state }: { state: StateMsg }) {
           <li><span>CLUES EACH</span><b>{n >= 3 ? cluesEach(n) : '-'}</b></li>
           <li><span>REVEAL</span><b>{c.revealSeconds}S</b></li>
           <li><span>CLUE RULES</span><b>{rules}/3</b></li>
-          <li><span>HOST</span><b>THIS SCREEN</b></li>
+          <li><span>HOST</span><b>{host ? 'THIS SCREEN' : 'ANOTHER SCREEN'}</b></li>
         </ul>
         {host ? (
           <div className="lobby-start">
@@ -380,14 +380,16 @@ function Over({ state }: { state: StateMsg }) {
   const top = rows[0]?.score ?? 0;
   const winners = rows.filter((r) => r.score === top);
   const r = recap(state);
+  const names = winners.map((x) => x.look.name).join(' & ');
   return (
     <main className="over">
       <section className="over-win">
         <p className="hand over-hand">the results are in</p>
         <p className="label">{winners.length > 1 ? 'JOINT WINNERS' : 'WINNER'} / FINAL PLATE</p>
         <div className="win-wrap">
-          <motion.h1 className="win-name" initial={{ opacity: 0, scale: 1.4, rotate: -4 }} animate={{ opacity: 1, scale: 1, rotate: -2 }} transition={{ type: 'spring', stiffness: 160, damping: 14 }}>
-            {winners.map((x) => x.look.name).join(' & ')}
+          {/* Shared wins get long: shrink so the names stay above the brush stroke. */}
+          <motion.h1 className="win-name" style={names.length > 10 ? { fontSize: names.length > 18 ? '5.5em' : '7em', paddingBottom: '.3em' } : undefined} initial={{ opacity: 0, scale: 1.4, rotate: -4 }} animate={{ opacity: 1, scale: 1, rotate: -2 }} transition={{ type: 'spring', stiffness: 160, damping: 14 }}>
+            {names}
           </motion.h1>
           <Brush className="win-brush" />
           <motion.span className="win-burst" initial={{ scale: 0, rotate: -40 }} animate={{ scale: 1, rotate: 10 }} transition={{ delay: 0.6, type: 'spring', stiffness: 260, damping: 12 }}>
@@ -403,7 +405,7 @@ function Over({ state }: { state: StateMsg }) {
             </motion.li>
           ))}
         </ol>
-        {state.audience !== 'player' && <p className="hint">Host: rematch or back to the lobby from the controls (H).</p>}
+        {state.audience === 'host' && <p className="hint">Host: rematch or back to the lobby from the controls (H).</p>}
       </section>
       <section className="over-recap">
         <h2 className="display over-h">Match notes<Reg className="over-reg" /></h2>
