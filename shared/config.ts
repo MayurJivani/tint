@@ -1,5 +1,7 @@
-import { z } from 'zod';
-import { THEME_IDS, type Theme } from './cards.ts';
+import { THEME_IDS } from './cards.ts';
+import type { Config } from './protocol.ts';
+
+export type { Config };
 
 /** Marker inks: picked to read on any square thanks to a two-tone outline, and named so no one relies on hue alone. */
 export const INKS = [
@@ -9,30 +11,6 @@ export const INKS = [
 ] as const;
 export const SHAPES = ['circle', 'square', 'diamond', 'triangle', 'hexagon', 'star', 'cross', 'pill', 'drop', 'ring'] as const;
 export type Shape = (typeof SHAPES)[number];
-
-const Team = z.object({
-  name: z.string().trim().min(1).max(16).regex(/^[\p{L}\p{N} !?.&'-]+$/u, 'Letters, numbers and spaces only.'),
-  ink: z.number().int().min(0).max(INKS.length - 1),
-  shape: z.enum(SHAPES),
-});
-
-export const ConfigSchema = z.object({
-  mode: z.enum(['solo', 'teams']),
-  teams: z.array(Team).min(2).max(4),
-  maxPlayers: z.number().int().min(3).max(10),
-  rules: z.object({ banBasic: z.boolean(), banPosition: z.boolean(), noRepeat: z.boolean() }),
-  /** A second guess may go back on the player's own first square. Off in the original game. */
-  sameSquare: z.boolean(),
-  tiebreak: z.boolean(),
-  revealSeconds: z.number().int().min(5).max(60),
-  themes: z.array(z.enum(THEME_IDS as [Theme, ...Theme[]])).min(1),
-  /** Row letters and column numbers around the TV board. */
-  coords: z.boolean(),
-  spectators: z.boolean(),
-  sound: z.boolean(),
-  motion: z.enum(['full', 'reduced']),
-});
-export type Config = z.infer<typeof ConfigSchema>;
 
 export const DEFAULT_TEAMS: Config['teams'] = [
   { name: 'Warm', ink: 2, shape: 'circle' },

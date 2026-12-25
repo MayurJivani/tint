@@ -3,10 +3,10 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import type { Server, Socket } from 'socket.io';
-import { type Config, ConfigSchema, DEFAULT_CONFIG, INKS, type Shape } from '../shared/config.ts';
+import { type Config, DEFAULT_CONFIG, INKS, type Shape } from '../shared/config.ts';
 import { type GameState, type Rand, RuleError, advance, apply, host, newGame, privateView, publicView, removePlayer, scores, startProblem } from '../shared/engine.ts';
 import {
-  type Ack, type HistoryEntry, type StateMsg, ActMsg, ClaimMsg, ConfigMsg, CreateMsg, EVENTS, HostMsg, HostResumeMsg,
+  type Ack, type HistoryEntry, type StateMsg, ActMsg, ClaimMsg, ConfigMsg, ConfigSchema, CreateMsg, EVENTS, HostMsg, HostResumeMsg,
   JoinMsg, KickMsg, LookMsg, MoveMsg, ResumeMsg, TeamMsg, WatchMsg,
 } from '../shared/protocol.ts';
 

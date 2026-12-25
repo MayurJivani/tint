@@ -1,7 +1,34 @@
 // Wire format. Every inbound message is checked against these schemas before the server touches it.
 import { z } from 'zod';
-import { ConfigSchema, INKS, SHAPES, type Config } from './config.ts';
+import { THEME_IDS, type Theme } from './cards.ts';
+import { INKS, SHAPES } from './config.ts';
 import type { PrivateGame, PublicGame } from './engine.ts';
+
+export { EVENTS } from './events.ts';
+
+const Team = z.object({
+  name: z.string().trim().min(1).max(16).regex(/^[\p{L}\p{N} !?.&'-]+$/u, 'Letters, numbers and spaces only.'),
+  ink: z.number().int().min(0).max(INKS.length - 1),
+  shape: z.enum(SHAPES),
+});
+
+export const ConfigSchema = z.object({
+  mode: z.enum(['solo', 'teams']),
+  teams: z.array(Team).min(2).max(4),
+  maxPlayers: z.number().int().min(3).max(10),
+  rules: z.object({ banBasic: z.boolean(), banPosition: z.boolean(), noRepeat: z.boolean() }),
+  /** A second guess may go back on the player's own first square. Off in the original game. */
+  sameSquare: z.boolean(),
+  tiebreak: z.boolean(),
+  revealSeconds: z.number().int().min(5).max(60),
+  themes: z.array(z.enum(THEME_IDS as [Theme, ...Theme[]])).min(1),
+  /** Row letters and column numbers around the TV board. */
+  coords: z.boolean(),
+  spectators: z.boolean(),
+  sound: z.boolean(),
+  motion: z.enum(['full', 'reduced']),
+});
+export type Config = z.infer<typeof ConfigSchema>;
 
 const Code = z.string().trim().toUpperCase().regex(/^[A-Z0-9]{4}$/);
 const Token = z.string().min(16).max(64);
@@ -58,29 +85,3 @@ export interface StateMsg {
   history: HistoryEntry[];
   you?: { id: string; secret: PrivateGame | null };
 }
-
-export const EVENTS = {
-  create: 'game:create',
-  hostResume: 'host:resume',
-  claim: 'host:claim',
-  watch: 'tv:watch',
-  join: 'game:join',
-  resume: 'game:resume',
-  leave: 'game:leave',
-  look: 'lobby:look',
-  team: 'lobby:team',
-  act: 'player:act',
-  config: 'host:config',
-  kick: 'host:kick',
-  move: 'host:move',
-  shuffle: 'host:shuffle',
-  start: 'host:start',
-  cmd: 'host:cmd',
-  lobby: 'host:lobby',
-  rematch: 'host:rematch',
-  close: 'host:close',
-  /** Server to client. */
-  state: 'game:state',
-  kicked: 'game:kicked',
-  closed: 'game:closed',
-} as const;

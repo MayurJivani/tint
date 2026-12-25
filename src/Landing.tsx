@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { COLS, guessPoints } from '../shared/board.ts';
-import { EVENTS } from '../shared/protocol.ts';
+import { EVENTS } from '../shared/events.ts';
 import { Controls, go } from './App.tsx';
 import { Arrow, Brush, Reg, Scribble, Star, StarLine, Ticker, Window } from './art.tsx';
 import { JoinBy } from './JoinBy.tsx';

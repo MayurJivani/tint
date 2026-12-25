@@ -1,7 +1,6 @@
 // Shared pieces: wordmark, QR, markers, the board, and helpers that read the public state.
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import QRCode from 'qrcode';
 import { BOARD, COLS, ROWS, ROW_LABELS } from '../shared/board.ts';
 import { INKS, type Shape } from '../shared/config.ts';
 import type { Marker } from '../shared/engine.ts';
@@ -99,7 +98,8 @@ export function Icon({ name, size = 20 }: { name: keyof typeof ICONS; size?: num
 export function Qr({ url }: { url: string }) {
   const [svg, setSvg] = useState('');
   useEffect(() => {
-    void QRCode.toString(url, { type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#141414', light: '#00000000' } }).then(setSvg);
+    // Only the TV draws a QR, so phones never download the encoder.
+    void import('qrcode').then(({ default: QRCode }) => QRCode.toString(url, { type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#141414', light: '#00000000' } })).then(setSvg);
   }, [url]);
   // The markup comes from the QR encoder in this page, not from anyone else.
   return <div className="qr" role="img" aria-label={`QR code for ${url}`} dangerouslySetInnerHTML={{ __html: svg }} />;

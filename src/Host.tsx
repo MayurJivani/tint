@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import { THEMES, THEME_IDS } from '../shared/cards.ts';
 import { type Config, DEFAULT_TEAMS, INKS, SHAPES } from '../shared/config.ts';
 import { startProblem } from '../shared/engine.ts';
-import { EVENTS, type StateMsg } from '../shared/protocol.ts';
+import { EVENTS } from '../shared/events.ts';
+import type { StateMsg } from '../shared/protocol.ts';
 import { call, hostToken } from './net.ts';
 import { Icon, Mark, nameOf } from './ui.tsx';
 

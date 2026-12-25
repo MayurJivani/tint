@@ -1,7 +1,8 @@
 // Socket, state store and stored credentials. Same shape as Yappy's client.
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { io } from 'socket.io-client';
-import { EVENTS, type StateMsg } from '../shared/protocol.ts';
+import { EVENTS } from '../shared/events.ts';
+import type { StateMsg } from '../shared/protocol.ts';
 
 export const socket = io({ autoConnect: false, transports: ['websocket', 'polling'] });
 
