@@ -5,14 +5,14 @@ import { EVENTS, type StateMsg } from '../shared/protocol.ts';
 
 export const socket = io({ autoConnect: false, transports: ['websocket', 'polling'] });
 
-type Res = { ok: true; [k: string]: any } | { ok: false; error: string };
+type Res = { ok: true; [k: string]: any } | { ok: false; error: string; lost?: true };
 
 export async function call(event: string, msg?: unknown): Promise<Res> {
   if (!socket.connected) socket.connect();
   try {
     return await (msg === undefined ? socket.timeout(8000).emitWithAck(event) : socket.timeout(8000).emitWithAck(event, msg));
   } catch {
-    return { ok: false, error: 'The server did not answer. Check your connection and try again.' };
+    return { ok: false, error: 'The server did not answer. Check your connection and try again.', lost: true };
   }
 }
 

@@ -152,7 +152,8 @@ export const keyName = (state: StateMsg, key: string) => lookOf(state, key).name
 /** Rows for a scoreboard: players in solo, teams in team mode, highest first. */
 export function standings(state: StateMsg) {
   const g = state.game;
-  const keys = state.config.mode === 'teams' ? state.config.teams.map((_, k) => `t${k}`) : state.players.map((p) => p.id);
+  // Someone who joins on the results screen is not in that game's table.
+  const keys = state.config.mode === 'teams' ? state.config.teams.map((_, k) => `t${k}`) : g?.players ?? state.players.map((p) => p.id);
   return keys.map((key) => ({ key, look: lookOf(state, key), score: g?.scores[key] ?? 0 })).sort((a, b) => b.score - a.score || a.look.name.localeCompare(b.look.name));
 }
 

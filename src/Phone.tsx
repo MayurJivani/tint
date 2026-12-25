@@ -29,6 +29,8 @@ export function Phone({ code: initial }: { code: string }) {
     if (!s) return;
     bindWith(async () => {
       const r = await call(EVENTS.resume, { code, token: s.token });
+      // No answer is not a refusal: keep the seat and try again on the next reconnect.
+      if (!r.ok && r.lost) return;
       if (!r.ok) { saveSeat(code, null); setBound('no'); return; }
       setBound('yes');
       const k = hostToken(code);
@@ -502,7 +504,7 @@ function PhoneOver({ state }: { state: StateMsg }) {
     <div className="p-over">
       <p className="hand">final plate</p>
       <motion.h1 className="display over-rank" initial={{ scale: 1.5, opacity: 0, rotate: -6 }} animate={{ scale: 1, opacity: 1, rotate: -2 }} transition={{ type: 'spring', stiffness: 200, damping: 14 }}>
-        {mine && mine.score === top ? 'You win.' : rank ? `${['', '1st', '2nd', '3rd'][rank] ?? `${rank}th`} place.` : 'Game over.'}
+        {mine && mine.score === top ? (rows.filter((r) => r.score === top).length > 1 ? 'Shared win.' : 'You win.') : rank ? `${['', '1st', '2nd', '3rd'][rank] ?? `${rank}th`} place.` : 'Game over.'}
       </motion.h1>
       <ol className="final">
         {rows.map((r, k) => <li key={r.key} className={r.key === key ? 'me' : ''}><span className="mono dim">{String(k + 1).padStart(2, '0')}</span><Mark look={r.look} size={28} /><span>{r.look.name}</span><b className="num">{r.score}</b></li>)}

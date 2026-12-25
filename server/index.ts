@@ -53,6 +53,11 @@ const http = createServer(async (req, res) => {
     const cache = path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
     res.writeHead(200, { ...headers, 'cache-control': cache, 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(body);
   } catch {
+    // A missing file stays a 404: a stale hashed bundle must not come back as HTML.
+    if (extname((req.url ?? '/').split('?')[0])) {
+      res.writeHead(404, { ...headers, 'content-type': 'text/plain; charset=utf-8' }).end('Not found');
+      return;
+    }
     // SPA fallback so a refreshed /tv/CODE or /j/CODE link still loads the app.
     const index = await readFile(join(DIST, 'index.html')).catch(() => null);
     if (index) res.writeHead(200, { ...headers, 'cache-control': 'no-cache', 'content-type': TYPES['.html'] }).end(index);
