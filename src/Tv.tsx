@@ -9,7 +9,7 @@ import { EVENTS } from '../shared/events.ts';
 import type { StateMsg } from '../shared/protocol.ts';
 import { Connection, Controls, Notice } from './App.tsx';
 import { Brush, Burst, Reg, Scribble, Star, StarLine } from './art.tsx';
-import { HostPanel } from './Host.tsx';
+import { Asks, HostPanel } from './Host.tsx';
 import { AnnounceButton } from './JoinBy.tsx';
 import { bindWith, call, hostToken, socket, useGameState, useRemaining } from './net.ts';
 import { sfx } from './sound.ts';
@@ -72,6 +72,7 @@ export function Tv({ code }: { code: string }) {
           </motion.aside>
         )}
       </AnimatePresence>
+      {host && <Asks state={state} />}
       {host && !panel && (!state.game || state.game.phase === 'over') && <p className="tv-hint mono">H: HOST CONTROLS / F: FULL SCREEN</p>}
     </div>
   );

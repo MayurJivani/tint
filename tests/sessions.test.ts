@@ -7,13 +7,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Server } from 'socket.io';
 import { io as connect, type Socket } from 'socket.io-client';
+import { signSub } from '../server/club.ts';
 import { attach, netKey, windowLimit } from '../server/sessions.ts';
 import { EVENTS, type StateMsg } from '../shared/protocol.ts';
 
-async function server(store = ':memory:') {
+async function server(store = ':memory:', askMs?: number) {
   const http = createServer();
   const io = new Server(http);
-  const app = attach(io, { store, perIp: 200 });
+  const app = attach(io, { store, perIp: 200, askMs });
   await new Promise<void>((r) => http.listen(0, r));
   const url = `http://localhost:${(http.address() as AddressInfo).port}`;
   let stopped = false;
@@ -26,8 +27,8 @@ interface Client { socket: Socket; wire: string[]; last: () => StateMsg; next: (
 const clients: Socket[] = [];
 after(() => clients.forEach((c) => c.close()));
 
-async function client(url: string): Promise<Client> {
-  const socket = connect(url, { transports: ['websocket'], forceNew: true, reconnection: false });
+async function client(url: string, cookie?: string): Promise<Client> {
+  const socket = connect(url, { transports: ['websocket'], forceNew: true, reconnection: false, ...(cookie && { extraHeaders: { cookie } }) });
   clients.push(socket);
   let last: StateMsg | null = null;
   const wire: string[] = [];
@@ -65,6 +66,7 @@ async function room(url: string, n = 4, config: object = {}) {
 
 const byId = (players: P[], id: string) => players.find((p) => p.id === id)!;
 const turnOf = (m: StateMsg) => m.game!.turns.at(-1)!;
+const answer = (c: Client) => new Promise<any>((r) => c.socket.once(EVENTS.rejoin, r));
 
 test('joining: unique inks are handed out, names are unique, the room fills at the cap', async () => {
   const { url, stop } = await server();
@@ -207,29 +209,114 @@ test('host powers need the key; a refreshed phone gets its seat and its card bac
   await stop();
 });
 
-test('a dropped player keeps the seat mid-game; the same name reclaims it only while it is offline', async () => {
-  const { url, stop } = await server();
-  const { tv, code, players } = await room(url, 3);
-  await tv.call(EVENTS.start);
-  const s = await tv.next((m) => m.game?.phase === 'pick');
-  const giver = byId(players, s.game!.giver!);
+/** A started 3-player room whose clue-giver has dropped. */
+async function dropped(url: string) {
+  const r = await room(url, 3);
+  await r.tv.call(EVENTS.start);
+  const s = await r.tv.next((m) => m.game?.phase === 'pick');
+  const giver = byId(r.players, s.game!.giver!);
   const card = (await giver.next((m) => !!m.you?.secret?.card)).you!.secret!.card!;
   const name = s.players.find((p) => p.id === giver.id)!.name;
   const thief = await client(url);
-  assert.match((await thief.call(EVENTS.join, { code, name, ink: 1, shape: 'star' })).error, /already uses that name/, 'a connected seat cannot be taken');
+  assert.match((await thief.call(EVENTS.join, { code: r.code, name, ink: 1, shape: 'star' })).error, /already uses that name/, 'a connected seat cannot be taken');
   giver.socket.close();
-  const off = await tv.next((m) => m.players.find((p) => p.id === giver.id)?.online === false);
+  const off = await r.tv.next((m) => m.players.find((p) => p.id === giver.id)?.online === false);
   assert.equal(off.players.length, 3, 'the seat stays after a disconnect');
   assert.equal(off.game!.giver, giver.id);
+  return { ...r, giver, card, name, thief };
+}
+
+test('a name claim on a new device waits for the host; Allow hands over the seat and its card, and the old token dies', async () => {
+  const { url, stop } = await server();
+  const { tv, code, giver, card, name, thief } = await dropped(url);
   const phone = await client(url);
   const r = await phone.call(EVENTS.join, { code, name: name.toUpperCase(), ink: 1, shape: 'star' });
-  assert.equal(r.id, giver.id, 'same name on a new device gets the same seat');
-  assert.equal((await phone.next((m) => !!m.you?.secret?.card)).you!.secret!.card!.id, card.id);
-  assert.equal((await tv.next((m) => m.players.find((p) => p.id === giver.id)?.online === true)).players.length, 3);
+  assert.deepEqual(r, { ok: true, pending: true }, 'no token and no seat on a name alone');
+  const asked = await tv.next((m) => !!m.asks?.length);
+  assert.deepEqual(asked.asks, [{ id: giver.id, name }]);
+  assert.equal(phone.wire.length, 0, 'the requester sees nothing before approval');
+  assert.match((await thief.call(EVENTS.join, { code, name, ink: 1, shape: 'star' })).error, /already asked/, 'one pending request per seat');
+  assert.match((await thief.call(EVENTS.decide, { player: giver.id, allow: true })).error, /Only the host/);
+  const got = answer(phone);
+  assert.equal((await tv.call(EVENTS.decide, { player: giver.id, allow: true })).ok, true);
+  const a = await got;
+  assert.equal(a.ok, true);
+  assert.equal(a.id, giver.id);
+  assert.equal((await phone.next((m) => !!m.you?.secret?.card)).you!.secret!.card!.id, card.id, 'same private state');
+  assert.deepEqual((await tv.next((m) => m.players.find((p) => p.id === giver.id)?.online === true)).asks, []);
   const old = await client(url);
   assert.equal((await old.call(EVENTS.resume, { code, token: giver.token })).ok, false, 'the old token stops working');
-  assert.equal((await old.call(EVENTS.resume, { code, token: r.token })).id, giver.id, 'the new token resumes');
+  assert.equal((await old.call(EVENTS.resume, { code, token: a.token })).id, giver.id, 'the new token resumes');
   assert.match((await thief.call(EVENTS.join, { code, name: 'Stranger', ink: 1, shape: 'star' })).error, /already started/);
+  await stop();
+});
+
+test('Deny, expiry and the seat reconnecting all cancel a name claim; with no host it is refused', async () => {
+  const { url, stop } = await server(':memory:', 300);
+  const { tv, code, giver, name } = await dropped(url);
+  const phone = await client(url);
+  const claim = () => phone.call(EVENTS.join, { code, name, ink: 1, shape: 'star' });
+
+  assert.equal((await claim()).pending, true);
+  let got = answer(phone);
+  await tv.call(EVENTS.decide, { player: giver.id, allow: false });
+  assert.match((await got).error, /said no/);
+
+  got = answer(phone);
+  assert.equal((await claim()).pending, true);
+  assert.match((await got).error, /Nobody let you back in/, 'the request expires');
+
+  assert.equal((await claim()).pending, true);
+  got = answer(phone);
+  const old = await client(url);
+  assert.equal((await old.call(EVENTS.resume, { code, token: giver.token })).id, giver.id, 'the old device still resumes');
+  assert.match((await got).error, /back on its own device/);
+  assert.match((await tv.call(EVENTS.decide, { player: giver.id, allow: true })).error, /already ended/);
+  assert.equal(phone.wire.length, 0, 'the requester never saw the room');
+  assert.equal((await phone.call(EVENTS.resume, { code, token: giver.token })).id, giver.id, 'the old token was never revoked');
+
+  tv.socket.close();
+  old.socket.close();
+  phone.socket.close();
+  await new Promise((r) => setTimeout(r, 100));
+  const late = await client(url);
+  assert.match((await late.call(EVENTS.join, { code, name, ink: 1, shape: 'star' })).error, /Nobody is hosting/);
+  await stop();
+});
+
+test('a verified Club account takes its seat back silently; an unsigned or forged cookie does not', async () => {
+  const { url, stop } = await server();
+  const { tv, code } = await room(url, 2);
+  const id = `tint_club_id=${signSub('u-1')}`;
+  const first = await client(url, id);
+  const seat = await first.call(EVENTS.join, { code, name: 'Iris', ink: 3, shape: 'star' });
+  await tv.call(EVENTS.start);
+  first.socket.close();
+  await tv.next((m) => m.players.find((p) => p.id === seat.id)?.online === false);
+
+  const [v, m] = signSub('u-1').split('.');
+  const forged = [
+    `tint_club=${Buffer.from(JSON.stringify({ sub: 'u-1', name: 'Iris' })).toString('base64url')}`,
+    `tint_club_id=${v}`,
+    `tint_club_id=${v}.${m.slice(0, -2)}AA`,
+    `tint_club_id=${Buffer.from(JSON.stringify({ sub: 'u-1', exp: Date.now() + 1e9 })).toString('base64url')}.${m}`,
+    `tint_club_id=${signSub('u-1', Date.now() - 31 * 86400_000)}`,
+    `tint_club_id=${signSub('u-2')}`,
+  ];
+  for (const cookie of forged) {
+    const c = await client(url, cookie);
+    const r = await c.call(EVENTS.join, { code, name: 'Iris', ink: 3, shape: 'star' });
+    assert.equal(r.pending, true, `no silent reclaim with ${cookie}`);
+    c.socket.close();
+    await tv.next((x) => !x.asks?.length);
+  }
+
+  const back = await client(url, id);
+  const r = await back.call(EVENTS.join, { code, name: 'iris', ink: 3, shape: 'star' });
+  assert.equal(r.id, seat.id, 'verified sub gets the same seat');
+  await back.next((x) => x.you?.id === seat.id);
+  const old = await client(url);
+  assert.equal((await old.call(EVENTS.resume, { code, token: seat.token })).ok, false, 'the old token stops working');
   await stop();
 });
 

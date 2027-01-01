@@ -49,6 +49,7 @@ export const TeamMsg = z.object({ team: TeamIx });
 export const ConfigMsg = z.object({ config: ConfigSchema });
 export const KickMsg = z.object({ player: Id });
 export const MoveMsg = z.object({ player: Id, team: TeamIx });
+export const DecideMsg = z.object({ player: Id, allow: z.boolean() });
 
 export const ActMsg = z.discriminatedUnion('type', [
   z.object({ type: z.literal('redraw') }),
@@ -84,4 +85,6 @@ export interface StateMsg {
   game: PublicGame | null;
   history: HistoryEntry[];
   you?: { id: string; secret: PrivateGame | null };
+  /** Host sockets only: offline seats someone on a new device is asking to take back. */
+  asks?: { id: string; name: string }[];
 }

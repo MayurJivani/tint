@@ -437,6 +437,8 @@ select.input { width: auto; }
 .p-h { font-size: clamp(2.1rem, 10vw, 2.8rem); }
 .paused { position: fixed; inset: auto 0 1rem; display: flex; justify-content: center; z-index: 30; }
 .paused .tag { font-size: .85rem; padding: .5em 1em; }
+.asks { position: fixed; top: 4.2rem; right: 1rem; width: min(340px, calc(100vw - 2rem)); display: grid; gap: .6em; z-index: 45; font-size: 16px; }
+.ask { display: grid; gap: .6em; background: var(--ink2); border: 2px solid var(--paper); box-shadow: 6px 6px 0 var(--pink); padding: .8em 1em; }
 .join { max-width: 460px; margin: 0 auto; padding: 1.4rem 1rem 2rem; display: grid; gap: 1.4rem; }
 .join-head { display: grid; gap: .2rem; }
 .join-hand { position: relative; font-size: 1.5rem; justify-self: start; padding-right: 1.4em; }

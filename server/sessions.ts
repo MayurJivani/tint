@@ -3,14 +3,16 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import type { Server, Socket } from 'socket.io';
+import { verifiedSub } from './club.ts';
 import { type Config, DEFAULT_CONFIG, INKS, type Shape } from '../shared/config.ts';
 import { type GameState, type Rand, RuleError, advance, apply, host, newGame, privateView, publicView, removePlayer, scores, startProblem } from '../shared/engine.ts';
 import {
-  type Ack, type HistoryEntry, type StateMsg, ActMsg, ClaimMsg, ConfigMsg, ConfigSchema, CreateMsg, EVENTS, HostMsg, HostResumeMsg,
+  type Ack, type HistoryEntry, type StateMsg, ActMsg, ClaimMsg, ConfigMsg, ConfigSchema, CreateMsg, DecideMsg, EVENTS, HostMsg, HostResumeMsg,
   JoinMsg, KickMsg, LookMsg, MoveMsg, ResumeMsg, TeamMsg, WatchMsg,
 } from '../shared/protocol.ts';
 
-interface Seat { id: string; name: string; ink: number; shape: Shape; team: number; tokenHash: string; sockets: Set<string> }
+/** `sub` is the Club account that took the seat, only when the server verified it (signed cookie). */
+interface Seat { id: string; name: string; ink: number; shape: Shape; team: number; tokenHash: string; sockets: Set<string>; sub?: string }
 
 interface Session {
   code: string;
@@ -139,13 +141,15 @@ const smallestTeam = (s: Session) => {
 const freeInk = (s: Session, want: number, self?: Seat) =>
   s.seats.some((x) => x !== self && x.ink === want) ? INKS.findIndex((_, k) => !s.seats.some((x) => x !== self && x.ink === k)) : want;
 
-export interface Options { store?: string; rand?: Rand; perIp?: number }
+export interface Options { store?: string; rand?: Rand; perIp?: number; askMs?: number }
 
-export function attach(io: Server, { store = ':memory:', rand = cryptoRand, perIp: perIpMax = 40 }: Options = {}) {
+export function attach(io: Server, { store = ':memory:', rand = cryptoRand, perIp: perIpMax = 40, askMs = 2 * 60 * 1000 }: Options = {}) {
   const sessions = new Map<string, Session>();
   const bound = new Map<string, Bound>();
   const db = openStore(store);
   const dirty = new Set<string>();
+  // Name claims from a new device wait here for the host: at most one per seat, never persisted.
+  const asks = new Map<Seat, { s: Session; socket: string; timer: NodeJS.Timeout }>();
 
   const flush = () => {
     for (const code of dirty) { const s = sessions.get(code); if (s) db.save(s); }
@@ -169,6 +173,7 @@ export function attach(io: Server, { store = ':memory:', rand = cryptoRand, perI
     };
     // The secret card goes to the clue-giver's own sockets and nowhere else, host included.
     if (b.kind === 'player' && b.id) msg.you = { id: b.id, secret: s.game && b.id in s.game.team ? privateView(s.game, b.id) : null };
+    if (b.host) msg.asks = s.seats.filter((x) => asks.has(x)).map((x) => ({ id: x.id, name: x.name }));
     return msg;
   }
 
@@ -213,6 +218,19 @@ export function attach(io: Server, { store = ':memory:', rand = cryptoRand, perI
     if (g.paused === null && g.endsAt) s.timer = setTimeout(() => tick(s), Math.max(0, g.endsAt - Date.now()) + 5);
   }
 
+  /** Ends a pending name claim and tells the requester no. */
+  function refuse(seat: Seat, error: string) {
+    const a = asks.get(seat);
+    if (!a) return;
+    clearTimeout(a.timer);
+    asks.delete(seat);
+    io.to(a.socket).emit(EVENTS.rejoin, { ok: false, error });
+    if (sessions.has(a.s.code)) broadcast(a.s);
+  }
+
+  /** A connected socket that holds the host key: the TV/laptop host or a phone that claimed it. */
+  const hosted = (s: Session) => [...s.hosts, ...s.seats.flatMap((x) => [...x.sockets])].some((id) => bound.get(id)?.host);
+
   function release(socket: Socket) {
     const b = bound.get(socket.id);
     if (!b) return;
@@ -230,7 +248,11 @@ export function attach(io: Server, { store = ':memory:', rand = cryptoRand, perI
     bound.set(socket.id, b);
     if (b.kind === 'host') s.hosts.add(socket.id);
     else if (b.kind === 'tv') s.tvs.add(socket.id);
-    else s.seats.find((x) => x.id === b.id)!.sockets.add(socket.id);
+    else {
+      const seat = s.seats.find((x) => x.id === b.id)!;
+      seat.sockets.add(socket.id);
+      refuse(seat, 'That seat is back on its own device.');
+    }
     broadcast(s);
   }
 
@@ -238,6 +260,7 @@ export function attach(io: Server, { store = ':memory:', rand = cryptoRand, perI
     clearTimeout(s.timer);
     for (const id of [...s.hosts, ...s.tvs, ...s.seats.flatMap((x) => [...x.sockets])]) { io.to(id).emit(event); bound.delete(id); }
     sessions.delete(s.code);
+    for (const x of s.seats) refuse(x, 'That room has closed.');
     dirty.delete(s.code);
     db.remove(s.code);
   }
@@ -330,21 +353,35 @@ export function attach(io: Server, { store = ':memory:', rand = cryptoRand, perI
       bind(socket, s, { code, kind: 'tv', host: false });
     });
 
-    on(EVENTS.join, JoinMsg, ({ code, name, ink, shape }, ack: Ack<{ token: string; id: string }>) => {
+    on(EVENTS.join, JoinMsg, ({ code, name, ink, shape }, ack: Ack<{ token: string; id: string } | { pending: true }>) => {
       const s = find(code);
       if (!s) throw new RuleError(`No room called ${code}.`);
       const mine = s.seats.find((x) => x.name.toLowerCase() === name.toLowerCase());
       if (mine?.sockets.size) throw new RuleError('Someone in this room already uses that name.');
       const token = newToken();
-      // A new phone or browser reclaims an offline seat by its name; the old token stops working.
-      if (mine) {
+      const sub = verifiedSub(socket.handshake.headers.cookie);
+      if (mine && mine.sub && mine.sub === sub) {
+        // The same verified Club account takes its offline seat back silently; the old token stops working.
         mine.tokenHash = digest(token);
         ack({ ok: true, token, id: mine.id });
         return bind(socket, s, { code, kind: 'player', id: mine.id, host: false });
       }
+      if (mine) {
+        // A name alone proves nothing: the host has to let a new device into an offline seat.
+        if (asks.has(mine)) throw new RuleError('Someone already asked for that seat. Wait for the host.');
+        if (!hosted(s)) throw new RuleError('Nobody is hosting right now, so nobody can let you back in. Use your old device.');
+        const old: Seat | undefined = socket.data.asking;
+        if (old && asks.get(old)?.socket === socket.id) refuse(old, 'You asked for another seat.');
+        const timer = setTimeout(() => refuse(mine, 'Nobody let you back in. Ask the host and try again.'), askMs);
+        timer.unref();
+        asks.set(mine, { s, socket: socket.id, timer });
+        socket.data.asking = mine;
+        ack({ ok: true, pending: true });
+        return broadcast(s);
+      }
       if (s.game && s.game.phase !== 'over') throw new RuleError('That game has already started. Wait for the next one.');
       if (s.seats.length >= s.config.maxPlayers) throw new RuleError(`That room is full (${s.config.maxPlayers} players).`);
-      const seat: Seat = { id: randomBytes(6).toString('base64url'), name, ink: freeInk(s, ink), shape, team: smallestTeam(s), tokenHash: digest(token), sockets: new Set() };
+      const seat: Seat = { id: randomBytes(6).toString('base64url'), name, ink: freeInk(s, ink), shape, team: smallestTeam(s), tokenHash: digest(token), sockets: new Set(), ...(sub && { sub }) };
       s.seats.push(seat);
       ack({ ok: true, token, id: seat.id });
       bind(socket, s, { code, kind: 'player', id: seat.id, host: false });
@@ -431,6 +468,7 @@ export function attach(io: Server, { store = ':memory:', rand = cryptoRand, perI
       if (!seat) throw new RuleError('That player has already gone.');
       for (const id of seat.sockets) { io.to(id).emit(EVENTS.kicked); bound.delete(id); }
       s.seats = s.seats.filter((x) => x !== seat);
+      refuse(seat, 'The host removed that seat.');
       if (s.game) commit(s, removePlayer(s.game, player, Date.now(), rand));
       ack({ ok: true });
       broadcast(s);
@@ -470,13 +508,35 @@ export function attach(io: Server, { store = ':memory:', rand = cryptoRand, perI
       broadcast(s);
     });
 
+    on(EVENTS.decide, DecideMsg, ({ player, allow }, ack) => {
+      const s = asHost();
+      const seat = s.seats.find((x) => x.id === player);
+      const a = seat && asks.get(seat);
+      if (!seat || !a) throw new RuleError('That request has already ended.');
+      if (!allow) { refuse(seat, 'The host said no.'); return ack({ ok: true }); }
+      clearTimeout(a.timer);
+      asks.delete(seat);
+      const requester = io.sockets.sockets.get(a.socket);
+      ack({ ok: true });
+      if (!requester) return broadcast(s);
+      // A fresh token for the new device; the old one no longer matches any seat.
+      const token = newToken();
+      seat.tokenHash = digest(token);
+      requester.emit(EVENTS.rejoin, { ok: true, token, id: seat.id, code: s.code });
+      bind(requester, s, { code: s.code, kind: 'player', id: seat.id, host: false });
+    });
+
     on(EVENTS.close, null, (_, ack) => {
       const s = asHost();
       ack({ ok: true });
       drop(s, EVENTS.closed);
     });
 
-    socket.on('disconnect', () => release(socket));
+    socket.on('disconnect', () => {
+      const mine: Seat | undefined = socket.data.asking;
+      if (mine && asks.get(mine)?.socket === socket.id) refuse(mine, 'Gone.');
+      release(socket);
+    });
   });
 
   const sweep = setInterval(() => {
@@ -490,6 +550,6 @@ export function attach(io: Server, { store = ':memory:', rand = cryptoRand, perI
 
   return {
     sessions,
-    close() { flush(); clearInterval(flusher); clearInterval(sweep); for (const s of sessions.values()) clearTimeout(s.timer); db.close(); },
+    close() { flush(); clearInterval(flusher); clearInterval(sweep); for (const s of sessions.values()) clearTimeout(s.timer); for (const a of asks.values()) clearTimeout(a.timer); db.close(); },
   };
 }

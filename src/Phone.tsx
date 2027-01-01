@@ -9,7 +9,7 @@ import { keyOf } from '../shared/engine.ts';
 import { EVENTS } from '../shared/events.ts';
 import type { StateMsg } from '../shared/protocol.ts';
 import { Connection, Controls, Notice, go } from './App.tsx';
-import { HostPanel } from './Host.tsx';
+import { Asks, HostPanel } from './Host.tsx';
 import { JoinBy } from './JoinBy.tsx';
 import { bindWith, buzz, call, clearState, clubError, hostToken, pref, savePref, saveSeat, seat, socket, takeHostKey, useGameState } from './net.ts';
 import { Burst, Reg, Star } from './art.tsx';
@@ -62,6 +62,7 @@ export function Phone({ code: initial }: { code: string }) {
         </button>}
       </header>
       <PhoneStage state={state} />
+      {state.host && <Asks state={state} />}
       <AnimatePresence>
         {sheet && state.host && (
           <motion.aside className="sheet" initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={{ duration: 0.3, ease }} aria-label="Host controls">
@@ -84,6 +85,7 @@ function Join({ code: initial, onJoined }: { code: string; onJoined: (code: stri
   const [shape, setShape] = useState<Shape>(pref('shape', 'circle'));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(clubError);
+  const [asking, setAsking] = useState(false);
   const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
   // Peek at the room so taken inks show as taken. The TV view is public, so this reveals nothing new.
   useEffect(() => {
@@ -93,6 +95,19 @@ function Join({ code: initial, onJoined }: { code: string; onJoined: (code: stri
   const taken = new Set(state?.code === clean ? state.players.map((p) => p.ink) : []);
   useEffect(() => { if (taken.has(inkIx)) { const free = INKS.findIndex((_, k) => !taken.has(k)); if (free >= 0) setInk(free); } }, [taken.size]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A name claim on a new device waits for the host's answer.
+  useEffect(() => {
+    if (!asking) return;
+    const answer = (r: { ok: true; token: string; id: string; code: string } | { ok: false; error: string }) => {
+      setAsking(false);
+      if (r.ok) void seated(r.code, r.token, r.id); else setError(r.error);
+    };
+    const lost = () => { setAsking(false); setError('The connection dropped. Try again.'); };
+    socket.on(EVENTS.rejoin, answer);
+    socket.on('disconnect', lost);
+    return () => { socket.off(EVENTS.rejoin, answer); socket.off('disconnect', lost); };
+  }, [asking]); // eslint-disable-line react-hooks/exhaustive-deps
+
   async function join(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -100,7 +115,12 @@ function Join({ code: initial, onJoined }: { code: string; onJoined: (code: stri
     const r = await call(EVENTS.join, { code: clean, name: name.trim(), ink: inkIx, shape });
     setBusy(false);
     if (!r.ok) return setError(r.error);
-    saveSeat(clean, { token: r.token, id: r.id });
+    if (r.pending) return setAsking(true);
+    await seated(clean, r.token, r.id);
+  }
+
+  async function seated(clean: string, token: string, id: string) {
+    saveSeat(clean, { token, id });
     savePref('name', name.trim());
     savePref('ink', inkIx);
     savePref('shape', shape);
@@ -132,7 +152,8 @@ function Join({ code: initial, onJoined }: { code: string; onJoined: (code: stri
         </label>
         <LookPicker look={look} taken={taken} setInk={setInk} setShape={setShape} />
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="btn primary wide" disabled={busy || clean.length !== 4 || !name.trim()}>Join the game</button>
+        {asking && <p className="hint" role="status">That seat is offline. The host has to let you back in. Keep this page open.</p>}
+        <button className="btn primary wide" disabled={busy || asking || clean.length !== 4 || !name.trim()}>{asking ? 'Waiting for the host' : 'Join the game'}</button>
       </form>
       <button className="link" onClick={() => { clearState(); go('/'); }}>Front page</button>
     </main>

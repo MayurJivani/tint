@@ -19,8 +19,11 @@ export const EVENTS = {
   lobby: 'host:lobby',
   rematch: 'host:rematch',
   close: 'host:close',
+  decide: 'host:decide',
   /** Server to client. */
   state: 'game:state',
   kicked: 'game:kicked',
   closed: 'game:closed',
+  /** The answer to a name claim on a new device: `{ ok, token, id, code }` or `{ ok: false, error }`. */
+  rejoin: 'game:rejoin',
 } as const;

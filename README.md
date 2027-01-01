@@ -28,6 +28,13 @@ coordinates and directions, repeats), card themes, reveal length and display opt
 - `server/sessions.ts`: Socket.IO rooms, zod-checked messages, host key, seat tokens, rooms saved to
   SQLite (`node:sqlite`) so a restart keeps them. Each socket gets only what its audience may see: the card
   and target go only to the clue-giver until the reveal.
+- Rejoin: the seat token saved on the device resumes silently. A new device that types the name of an
+  offline seat only asks: the host (TV or a phone holding the host key) gets Allow / Deny, and Allow
+  issues a fresh token and revokes the old one. Deny, 2 minutes, or the seat coming back online cancels
+  it. With nobody hosting the claim is refused. A name is public, so it never proves anything alone.
+- Futile Club: `/auth/club/callback` sets a readable `tint_club` cookie (name prefill only) and an
+  httpOnly `tint_club_id` holding the verified sub, HMAC-signed with `CLUB_COOKIE_SECRET` (random per
+  boot when unset). Only that signed sub reclaims its own offline seat without asking the host.
 - `src/`: React client. `Tv.tsx` (shared screen), `Phone.tsx` (players), `Host.tsx` (controls).
 
 ## Develop

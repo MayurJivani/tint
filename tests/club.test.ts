@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { createClubSso } from '../server/club-sso.js';
-import { CLUB_COOKIE, clubAuth } from '../server/club.ts';
+import { CLUB_COOKIE, CLUB_ID_COOKIE, clubAuth, verifiedSub } from '../server/club.ts';
 
 const { publicKey, privateKey } = generateKeyPairSync('ed25519');
 const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'k1' };
@@ -37,6 +37,12 @@ test('callback keeps the Club player and returns to the join link it started fro
   assert.equal(r.headers.get('location'), '/j/ABCD?club=ok');
   const v = r.headers.getSetCookie().find((c) => c.startsWith(`${CLUB_COOKIE}=`))!.split(';')[0].split('=')[1];
   assert.deepEqual(JSON.parse(Buffer.from(v, 'base64url').toString()), { sub: 'u-1', name: 'Iris' });
+  const signed = r.headers.getSetCookie().find((c) => c.startsWith(`${CLUB_ID_COOKIE}=`))!;
+  assert.match(signed, /HttpOnly/, 'the signed sub is not readable by the page');
+  const id = signed.split(';')[0];
+  assert.equal(verifiedSub(id), 'u-1');
+  assert.equal(verifiedSub(`${CLUB_COOKIE}=${v}`), null, 'the readable cookie is never trusted');
+  assert.equal(verifiedSub(`${id.slice(0, -1)}${id.endsWith('A') ? 'B' : 'A'}`), null, 'a forged signature fails');
   assert.equal((await callback(`club_sso_state=${state}; tint_club_return=//evil.com`)).headers.get('location'), '/?club=ok');
 });
 

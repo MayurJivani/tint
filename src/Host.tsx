@@ -34,6 +34,27 @@ export function HostPanel({ state }: { state: StateMsg }) {
   );
 }
 
+/** A new device asked for an offline seat by name; only the host can hand it over. */
+export function Asks({ state }: { state: StateMsg }) {
+  const [error, setError] = useState('');
+  if (!state.asks?.length) return null;
+  const decide = async (player: string, allow: boolean) => { const r = await call(EVENTS.decide, { player, allow }); setError(r.ok ? '' : r.error); };
+  return (
+    <div className="asks" role="alertdialog" aria-label="Seat requests">
+      {state.asks.map((a) => (
+        <div key={a.id} className="ask">
+          <p><b>{a.name}</b> wants their seat back</p>
+          <div className="row">
+            <button className="btn small primary" onClick={() => decide(a.id, true)}>Allow</button>
+            <button className="btn small danger" onClick={() => decide(a.id, false)}>Deny</button>
+          </div>
+        </div>
+      ))}
+      {error && <p className="error" role="alert">{error}</p>}
+    </div>
+  );
+}
+
 function copy(text: string) { void navigator.clipboard?.writeText(text).catch(() => prompt('Copy this link', text)); }
 
 function LobbyControls({ state, run }: { state: StateMsg; run: Run }) {
