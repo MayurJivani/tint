@@ -333,10 +333,17 @@ export function attach(io: Server, { store = ':memory:', rand = cryptoRand, perI
     on(EVENTS.join, JoinMsg, ({ code, name, ink, shape }, ack: Ack<{ token: string; id: string }>) => {
       const s = find(code);
       if (!s) throw new RuleError(`No room called ${code}.`);
+      const mine = s.seats.find((x) => x.name.toLowerCase() === name.toLowerCase());
+      if (mine?.sockets.size) throw new RuleError('Someone in this room already uses that name.');
+      const token = newToken();
+      // A new phone or browser reclaims an offline seat by its name; the old token stops working.
+      if (mine) {
+        mine.tokenHash = digest(token);
+        ack({ ok: true, token, id: mine.id });
+        return bind(socket, s, { code, kind: 'player', id: mine.id, host: false });
+      }
       if (s.game && s.game.phase !== 'over') throw new RuleError('That game has already started. Wait for the next one.');
       if (s.seats.length >= s.config.maxPlayers) throw new RuleError(`That room is full (${s.config.maxPlayers} players).`);
-      if (s.seats.some((x) => x.name.toLowerCase() === name.toLowerCase())) throw new RuleError('Someone in this room already uses that name.');
-      const token = newToken();
       const seat: Seat = { id: randomBytes(6).toString('base64url'), name, ink: freeInk(s, ink), shape, team: smallestTeam(s), tokenHash: digest(token), sockets: new Set() };
       s.seats.push(seat);
       ack({ ok: true, token, id: seat.id });

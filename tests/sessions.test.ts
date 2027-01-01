@@ -207,6 +207,32 @@ test('host powers need the key; a refreshed phone gets its seat and its card bac
   await stop();
 });
 
+test('a dropped player keeps the seat mid-game; the same name reclaims it only while it is offline', async () => {
+  const { url, stop } = await server();
+  const { tv, code, players } = await room(url, 3);
+  await tv.call(EVENTS.start);
+  const s = await tv.next((m) => m.game?.phase === 'pick');
+  const giver = byId(players, s.game!.giver!);
+  const card = (await giver.next((m) => !!m.you?.secret?.card)).you!.secret!.card!;
+  const name = s.players.find((p) => p.id === giver.id)!.name;
+  const thief = await client(url);
+  assert.match((await thief.call(EVENTS.join, { code, name, ink: 1, shape: 'star' })).error, /already uses that name/, 'a connected seat cannot be taken');
+  giver.socket.close();
+  const off = await tv.next((m) => m.players.find((p) => p.id === giver.id)?.online === false);
+  assert.equal(off.players.length, 3, 'the seat stays after a disconnect');
+  assert.equal(off.game!.giver, giver.id);
+  const phone = await client(url);
+  const r = await phone.call(EVENTS.join, { code, name: name.toUpperCase(), ink: 1, shape: 'star' });
+  assert.equal(r.id, giver.id, 'same name on a new device gets the same seat');
+  assert.equal((await phone.next((m) => !!m.you?.secret?.card)).you!.secret!.card!.id, card.id);
+  assert.equal((await tv.next((m) => m.players.find((p) => p.id === giver.id)?.online === true)).players.length, 3);
+  const old = await client(url);
+  assert.equal((await old.call(EVENTS.resume, { code, token: giver.token })).ok, false, 'the old token stops working');
+  assert.equal((await old.call(EVENTS.resume, { code, token: r.token })).id, giver.id, 'the new token resumes');
+  assert.match((await thief.call(EVENTS.join, { code, name: 'Stranger', ink: 1, shape: 'star' })).error, /already started/);
+  await stop();
+});
+
 test('kicking the clue-giver passes the turn on', async () => {
   const { url, stop } = await server();
   const { tv, players } = await room(url, 4);
