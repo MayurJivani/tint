@@ -95,14 +95,14 @@ export function Icon({ name, size = 20 }: { name: keyof typeof ICONS; size?: num
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" aria-hidden><path d={ICONS[name]} /></svg>;
 }
 
-export function Qr({ url }: { url: string }) {
+export function Qr({ url, code }: { url: string; code: string }) {
   const [svg, setSvg] = useState('');
   useEffect(() => {
     // Only the TV draws a QR, so phones never download the encoder.
     void import('qrcode').then(({ default: QRCode }) => QRCode.toString(url, { type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#141414', light: '#00000000' } })).then(setSvg);
   }, [url]);
   // The markup comes from the QR encoder in this page, not from anyone else.
-  return <div className="qr" role="img" aria-label={`QR code for ${url}`} dangerouslySetInnerHTML={{ __html: svg }} />;
+  return <div className="qr" role="img" aria-label={`QR code to join room ${code}`} dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
 const PATHS: Record<Shape, string> = {

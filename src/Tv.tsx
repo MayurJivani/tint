@@ -155,10 +155,10 @@ function Lobby({ state }: { state: StateMsg }) {
         </div>
         <AnnounceButton code={state.code} />
         <div className="join-box">
-          <div className="qr-card"><Qr url={url} /><span className="tape" aria-hidden /></div>
+          <div className="qr-card"><Qr url={url} code={state.code} /><span className="tape" aria-hidden /></div>
           <div className="join-how">
             <p className="label">SCAN, OR OPEN</p>
-            <p className="join-url mono">{location.host}/j</p>
+            <p className="join-url mono">{location.host}</p>
             <p className="label">AND TYPE THE CODE</p>
           </div>
         </div>
