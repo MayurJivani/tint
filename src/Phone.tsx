@@ -72,10 +72,13 @@ export function Phone({ code: initial }: { code: string }) {
 
 // ---- Joining --------------------------------------------------------------------------------------------------
 
+let partyJoined = false;
+
 function Join({ code: initial, onJoined }: { code: string; onJoined: (code: string) => void }) {
   const state = useGameState();
   const [code, setCode] = useState(initial);
-  const [name, setName] = useState(pref('name', ''));
+  const party = window.FutileParty?.active ? window.FutileParty.name?.slice(0, 14) : null;
+  const [name, setName] = useState(party || pref('name', ''));
   const [inkIx, setInk] = useState(pref('ink', 5));
   const [shape, setShape] = useState<Shape>(pref('shape', 'circle'));
   const [busy, setBusy] = useState(false);
@@ -88,9 +91,12 @@ function Join({ code: initial, onJoined }: { code: string; onJoined: (code: stri
   }, [clean]);
   const taken = new Set(state?.code === clean ? state.players.map((p) => p.ink) : []);
   useEffect(() => { if (taken.has(inkIx)) { const free = INKS.findIndex((_, k) => !taken.has(k)); if (free >= 0) setInk(free); } }, [taken.size]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A party phone joins by itself once, after the room peek so a free ink is already picked.
+  const peeked = state?.code === clean && !taken.has(inkIx);
+  useEffect(() => { if (party && peeked && !partyJoined) { partyJoined = true; void join(); } }, [peeked]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function join(e: React.FormEvent) {
-    e.preventDefault();
+  async function join(e?: React.FormEvent) {
+    e?.preventDefault();
     setBusy(true);
     setError('');
     const r = await call(EVENTS.join, { code: clean, name: name.trim(), ink: inkIx, shape });

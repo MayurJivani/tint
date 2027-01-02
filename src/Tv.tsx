@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { BOARD, deltaE } from '../shared/board.ts';
 import { THEMES } from '../shared/cards.ts';
 import { cluesEach } from '../shared/config.ts';
-import { startProblem, type PublicTurn } from '../shared/engine.ts';
+import { keyOf, startProblem, type PublicTurn } from '../shared/engine.ts';
 import { EVENTS, type StateMsg } from '../shared/protocol.ts';
 import { Connection, Controls, Notice } from './App.tsx';
 import { Brush, Burst, Reg, Scribble, Star, StarLine } from './art.tsx';
@@ -30,6 +30,20 @@ export function Tv({ code }: { code: string }) {
     socket.on(EVENTS.closed, onClosed);
     return () => { socket.off(EVENTS.closed, onClosed); };
   }, [code]);
+
+  const isHost = state?.code === code && state.audience === 'host';
+  useEffect(() => {
+    const fp = window.FutileParty;
+    if (!isHost || !fp?.isHost) return;
+    fp.room(code);
+    const cmd = (type: string) => call(EVENTS.cmd, { type });
+    fp.caps(['pause', 'resume', 'skip', 'restart-round']);
+    fp.on('pause', () => void cmd('pause'));
+    fp.on('resume', () => void cmd('resume'));
+    // Tint skips a clue-giver only before the first clue; later phases move on with "next".
+    fp.on('skip', async () => { if (!(await cmd('skip')).ok) await cmd('next'); });
+    fp.on('restart-round', () => void cmd('restart'));
+  }, [isHost, code]);
 
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
@@ -379,6 +393,20 @@ function Over({ state }: { state: StateMsg }) {
   const top = rows[0]?.score ?? 0;
   const winners = rows.filter((r) => r.score === top);
   const r = recap(state);
+  useEffect(() => {
+    const fp = window.FutileParty, g = state.game!;
+    const once = `tint.party.${state.code}.${g.startedAt}`;
+    if (state.audience !== 'host' || !fp?.isHost || sessionStorage.getItem(once)) return;
+    sessionStorage.setItem(once, '1');
+    const teams = state.config.mode === 'teams';
+    const players = state.players.filter((p) => p.id in g.team);
+    const rows = players.map((p) => ({ name: p.name, score: g.scores[keyOf({ config: state.config, team: g.team }, p.id)] ?? 0, ...(teams && { team: state.config.teams[g.team[p.id]]?.name }) }));
+    const highlights = [
+      r.clueBy && `Best clue: "${r.clueBy.clue1}" by ${nameOf(state, r.clueBy.giver)}`,
+      r.closest && `Most accurate: ${keyName(state, r.closest[0])}`,
+    ].filter((x): x is string => !!x);
+    fp.results(rows, { rounds: g.turns.filter((t) => t.target !== null).length, highlights, over: true });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <main className="over">
       <section className="over-win">
