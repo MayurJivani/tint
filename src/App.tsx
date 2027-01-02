@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useState, useSyncExternalStore } from 'react
 import { MotionConfig } from 'motion/react';
 import { Landing } from './Landing.tsx';
 import { Phone } from './Phone.tsx';
+import { PhoneGate } from './PhoneGate.tsx';
 import { useConnected, useGameState } from './net.ts';
 import { isMuted, onMuted, setMuted } from './sound.ts';
 import { Filters, Wordmark } from './ui.tsx';
@@ -25,7 +26,7 @@ export function App() {
   const tv = path.match(/^\/tv\/([A-Za-z0-9]{4})\/?$/);
   const join = path.match(/^\/j(?:\/([A-Za-z0-9]{4}))?\/?$/);
   let page: React.ReactNode;
-  if (tv) page = <Suspense fallback={<div className="tv tv-boot grain"><Wordmark size="l" /></div>}><Tv code={tv[1].toUpperCase()} /></Suspense>;
+  if (tv) page = <PhoneGate code={tv[1].toUpperCase()}><Suspense fallback={<div className="tv tv-boot grain"><Wordmark size="l" /></div>}><Tv code={tv[1].toUpperCase()} /></Suspense></PhoneGate>;
   else if (join) page = <Phone code={join[1]?.toUpperCase() ?? ''} />;
   else page = <Landing />;
   return <MotionConfig reducedMotion={reduced ? 'always' : 'user'}><Filters />{page}</MotionConfig>;

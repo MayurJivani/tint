@@ -155,6 +155,7 @@ function Join({ code: initial, onJoined }: { code: string; onJoined: (code: stri
         {asking && <p className="hint" role="status">That seat is offline. The host has to let you back in. Keep this page open.</p>}
         <button className="btn primary wide" disabled={busy || asking || clean.length !== 4 || !name.trim()}>{asking ? 'Waiting for the host' : 'Join the game'}</button>
       </form>
+      {state?.code === clean && state.config.spectators && <button className="link" onClick={() => go(`/tv/${clean}`)}>Show the board on this screen</button>}
       <button className="link" onClick={() => { clearState(); go('/'); }}>Front page</button>
     </main>
   );
